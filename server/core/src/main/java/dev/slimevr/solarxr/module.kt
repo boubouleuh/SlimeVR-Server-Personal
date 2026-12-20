@@ -11,6 +11,7 @@ import dev.slimevr.solarxr.datafeed.DataFeedInitBehaviour
 import dev.slimevr.solarxr.driver.DriverHandshakeBehaviour
 import dev.slimevr.solarxr.driver.DriverIncomingTrackersBehaviour
 import dev.slimevr.solarxr.driver.DriverOutgoingTrackersBehaviour
+import dev.slimevr.solarxr.rpc.AutoBoneBehaviour
 import dev.slimevr.solarxr.rpc.BodyPartPrerequisitesBehaviour
 import dev.slimevr.solarxr.rpc.BoneRoutingBehaviour
 import dev.slimevr.solarxr.rpc.BvhBehaviour
@@ -205,6 +206,7 @@ class SolarXRBridge(
 			add(SettingsDefaultsBehaviour())
 			add(SkeletonSettingsBehaviour(appContext.skeleton, appContext.config.settings))
 			add(SkeletonProportionsBehaviour(appContext.config.userConfig, appContext.skeleton, appContext.errorReporting))
+			add(AutoBoneBehaviour(appContext.skeleton, appContext.config.userConfig, appContext.errorReporting))
 			add(TrackingChecklistBehaviour(appContext.trackingChecklist, appContext.config.settings, appContext.errorReporting))
 			add(UpdateTrackerBehaviour(appContext.server, appContext.errorReporting))
 			add(DongleSettingsBehaviour(appContext.server))

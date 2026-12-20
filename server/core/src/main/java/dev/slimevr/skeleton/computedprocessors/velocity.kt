@@ -15,7 +15,7 @@ import io.github.axisangles.ktmath.Quaternion
 import io.github.axisangles.ktmath.Vector3
 import solarxr_protocol.rpc.ResetType
 
-private data class BoneSample(
+internal data class BoneSample(
 	val rotation: Quaternion,
 	val position: Vector3,
 )
@@ -25,12 +25,15 @@ private data class VelocitySample(
 	val velocity: Velocity,
 )
 
-private fun computeVelocity(currentBoneSample: BoneSample, lastBoneSample: BoneSample, deltaTime: Float): Velocity {
+internal fun computeVelocity(currentBoneSample: BoneSample, lastBoneSample: BoneSample, deltaTime: Float): Velocity {
 	val deltaPosition = currentBoneSample.position - lastBoneSample.position
+	// current * last^-1 is already the world-space rotation delta; its rotation vector is the
+	// world-space angular velocity. Use the shortest rotation so a quaternion sign flip doesn't
+	// produce a ~2π spike.
 	val deltaRotation = currentBoneSample.rotation / lastBoneSample.rotation
 	return Velocity(
 		linear = deltaPosition / deltaTime,
-		angular = currentBoneSample.rotation.sandwich(deltaRotation.toRotationVectorQ()) / deltaTime,
+		angular = deltaRotation.toRotationVectorR() / deltaTime,
 	)
 }
 
@@ -57,6 +60,7 @@ class VelocityComputedProcessor :
 		val now = timeSource.markNow()
 		val deltaTime = (now - lastProcessTime).inFloatingSeconds
 		lastProcessTime = now
+		if (!(deltaTime > 0f)) return
 
 		for ((bodyPart, bone) in mutableComputedSkeleton) {
 			val lastVelocitySample = lastVelocities[bodyPart]

@@ -2,6 +2,8 @@ package dev.slimevr.skeleton
 
 import dev.slimevr.config.Settings
 import dev.slimevr.config.UserConfig
+import dev.slimevr.diagnostics.TrackingTraceEncoder
+import dev.slimevr.diagnostics.TrackingTraceRecorder
 import dev.slimevr.logging.AppLogger
 import dev.slimevr.util.MonotonicValueTimeMark
 import dev.slimevr.util.PreciseWaiter
@@ -206,6 +208,9 @@ class ComputedSkeletonBehaviour(
 	val targetProcessors: List<SkeletonTargetProcessor> = emptyList(),
 	val ikComputedProcessors: List<SkeletonComputedProcessor> = emptyList(),
 	val waiter: PreciseWaiter,
+	val traceRecorder: TrackingTraceRecorder? = null,
+	/** Called every tick with the inputs after the input processors and before FK/IK. */
+	val onProcessedInputs: ((SkeletonState, InputSkeleton) -> Unit)? = null,
 ) : SkeletonBehaviour {
 	// BodyParts that are active even when tracking is paused
 	private val ALWAYS_ACTIVE_PARTS = arrayOf(BodyPart.HEAD, BodyPart.NECK)
@@ -259,11 +264,14 @@ class ComputedSkeletonBehaviour(
 
 		// Build a single empty map of BoneStates (FK/IK result) for output that we'll mutate for performance
 		val mutableComputedSkeleton: ComputedSkeleton = bodyPartMap()
+		var tickCounter = 0L
 
 		receiver.context.scope.launch(dispatcher) {
 			while (true) {
 				try {
 					val tickStart = timeSource.markNow()
+					val tick = ++tickCounter
+					val traceDue = traceRecorder?.shouldSample() == true
 					timings.started(tickStart)
 					val interval = if (hasActiveInput(receiver.context.state.value.boneInputs)) intervalDuration else idleIntervalDuration
 
@@ -283,6 +291,8 @@ class ComputedSkeletonBehaviour(
 
 						// Run pre-FK processors (input processors)
 						for (processor in inputProcessors) processor.process(mutableBoneInputs, targetState.skeletonHeight)
+						onProcessedInputs?.invoke(targetState, mutableBoneInputs)
+						val traceProcessedInputs = if (traceDue) BodyPartMap(mutableBoneInputs) else null
 
 						// mutableComputedSkeleton is reused across frames
 						mutableComputedSkeleton.clear()
@@ -358,6 +368,21 @@ class ComputedSkeletonBehaviour(
 
 						// Run ik computed processors. These are used to update values for consumers (e.g. drivers wants velocity after IK)
 						for (processor in ikComputedProcessors) processor.process(mutableComputedSkeleton, mutableBoneInputs)
+
+						if (traceDue && traceRecorder != null && traceProcessedInputs != null) {
+							traceRecorder.submit(
+								TrackingTraceEncoder.buildSampleJson(
+									nowMs = System.nanoTime() / 1_000_000L,
+									tick = tick,
+									state = targetState,
+									rawInputs = targetState.boneInputs,
+									processedInputs = traceProcessedInputs,
+									computed = mutableComputedSkeleton,
+									ikTargets = ikTargets,
+								),
+							)
+							traceRecorder.submitMetaIfDue()
+						}
 
 						// Updated the computed skeleton with a copy of the result
 						receiver.computed.tryEmit(BodyPartMap(mutableComputedSkeleton))

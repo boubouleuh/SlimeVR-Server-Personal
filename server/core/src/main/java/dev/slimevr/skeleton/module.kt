@@ -2,9 +2,14 @@ package dev.slimevr.skeleton
 
 import com.jme3.math.FastMath
 import dev.slimevr.Phase1ContextProvider
+import dev.slimevr.autobone.AutoBoneRecorder
 import dev.slimevr.config.Settings
 import dev.slimevr.context.Behaviour
 import dev.slimevr.context.Context
+import dev.slimevr.diagnostics.TrackingTrace
+import dev.slimevr.diagnostics.TrackingTraceEncoder
+import dev.slimevr.diagnostics.TrackingTraceRecorder
+import dev.slimevr.logging.AppLogger
 import dev.slimevr.skeleton.computedprocessors.UpperLegsTwistComputedProcessor
 import dev.slimevr.skeleton.computedprocessors.VelocityComputedProcessor
 import dev.slimevr.skeleton.fkprocessors.FootPlantFkProcessor
@@ -17,6 +22,7 @@ import dev.slimevr.skeleton.inputprocessors.FallbackInputProcessor
 import dev.slimevr.skeleton.inputprocessors.FilteringInputProcessor
 import dev.slimevr.skeleton.inputprocessors.FingersInputProcessor
 import dev.slimevr.skeleton.inputprocessors.HeadPositionFallbackInputProcessor
+import dev.slimevr.skeleton.inputprocessors.HeadRootProcessor
 import dev.slimevr.skeleton.inputprocessors.NeckInputProcessor
 import dev.slimevr.skeleton.inputprocessors.SpineInputProcessor
 import dev.slimevr.skeleton.inputprocessors.ToesInputProcessor
@@ -220,6 +226,7 @@ class Skeleton(
 	val computed: MutableSharedFlow<ComputedSkeleton>,
 	val settings: Settings,
 	val hz: Int,
+	val autoBone: AutoBoneRecorder = AutoBoneRecorder(),
 ) {
 	/** Returns the last computed skeleton value */
 	val currentComputed: ComputedSkeleton get() = computed.replayCache.first()
@@ -278,7 +285,27 @@ class Skeleton(
 			buildBones(initialBones, context.state.value.boneInputs)
 			computed.tryEmit(initialBones)
 
-			val skeleton = Skeleton(context, computed, settings, hz)
+			val autoBoneRecorder = AutoBoneRecorder()
+			val skeleton = Skeleton(context, computed, settings, hz, autoBoneRecorder)
+
+			val traceRecorder = if (TrackingTrace.enabled) {
+				val directory = TrackingTrace.outputDirectory ?: java.nio.file.Paths.get("logs", "traces")
+				TrackingTraceRecorder(
+					directory = directory,
+					scope = scope,
+					metadataProvider = {
+						TrackingTraceEncoder.buildMetaJson(
+							trackerStates = ctx.server.context.state.value.trackers.values.map { it.context.state.value },
+							settingsData = settings.context.state.value.data,
+							userData = ctx.config.userConfig.context.state.value.data,
+							nowMs = System.nanoTime() / 1_000_000L,
+						)
+					},
+					sampleIntervalMs = TrackingTrace.sampleIntervalMs,
+				).also { AppLogger.diagnostics.info("Tracking trace enabled: ${it.describePath()}") }
+			} else {
+				null
+			}
 
 			val behaviours = listOf(
 				ProportionsBehaviour(ctx.config.userConfig),
@@ -292,6 +319,7 @@ class Skeleton(
 					inputProcessors = listOf(
 // 						PacketDropSimulatorInputProcessor(0.85f),
 						FilteringInputProcessor(settings),
+						HeadRootProcessor(settings),
 						HeadPositionFallbackInputProcessor(),
 						FallbackInputProcessor(),
 						SpineInputProcessor(settings),
@@ -323,6 +351,8 @@ class Skeleton(
 						UpperLegsTwistComputedProcessor(settings),
 						VelocityComputedProcessor(),
 					),
+					traceRecorder = traceRecorder,
+					onProcessedInputs = { state, inputs -> autoBoneRecorder.sample(state, inputs, System.nanoTime()) },
 				),
 			)
 

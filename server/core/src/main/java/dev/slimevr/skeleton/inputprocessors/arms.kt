@@ -66,6 +66,9 @@ val ARM_TO_SOURCE = arrayOf(
 	),
 )
 
+// Below this length squared a linear sum of quaternions is too close to zero to be normalized
+private const val QUATERNION_SUM_EPSILON = 1e-8f
+
 /**
  * Handles imputing missing arm bones from other arm bones and the upper chest.
  *
@@ -82,6 +85,7 @@ class ArmsInputProcessor : SkeletonInputProcessor {
 
 			var ratioSum = 0f
 			var rotation: Quaternion? = null
+			var rotationReference: Quaternion? = null
 			var acceleration: Vector3? = null
 			for ((index, source) in sources.withIndex()) {
 				val sourceBone = boneInputs[source.bodyPart] ?: continue
@@ -91,7 +95,15 @@ class ArmsInputProcessor : SkeletonInputProcessor {
 				val remainingRatio = 1f - ratioSum
 				val ratio = (if (!isLastSource) source.ratio?.coerceAtMost(remainingRatio) else null) ?: remainingRatio
 				if (!bone.isRotationActive) {
-					rotation = (rotation ?: Quaternion.ZERO) + (sourceBone.rotation * ratio)
+					// Align polarity with the first source, otherwise q and -q cancel out
+					val reference = rotationReference
+					val aligned = if (reference == null) {
+						rotationReference = sourceBone.rotation
+						sourceBone.rotation
+					} else {
+						sourceBone.rotation.twinNearest(reference)
+					}
+					rotation = (rotation ?: Quaternion.ZERO) + (aligned * ratio)
 				}
 				if (!bone.isAccelerationActive) {
 					acceleration = (acceleration ?: Vector3.ZERO) + (sourceBone.acceleration * ratio)
@@ -101,9 +113,19 @@ class ArmsInputProcessor : SkeletonInputProcessor {
 				if (ratioSum >= 1f) break
 			}
 
-			if ((rotation == null || rotation == bone.rotation) && (acceleration == null || acceleration == bone.acceleration)) continue
+			val newRotation = if (!bone.isRotationActive && rotation != null) {
+				when {
+					rotation.lenSq() > QUATERNION_SUM_EPSILON -> rotation.unit()
+					rotationReference != null -> rotationReference!!
+					else -> bone.rotation
+				}
+			} else {
+				bone.rotation
+			}
+			val newAcceleration = acceleration ?: bone.acceleration
+			if (newRotation == bone.rotation && newAcceleration == bone.acceleration) continue
 
-			mutableInputSkeleton[bodyPart] = bone.copy(rotation = rotation?.unit() ?: bone.rotation, acceleration = acceleration ?: bone.acceleration)
+			mutableInputSkeleton[bodyPart] = bone.copy(rotation = newRotation, acceleration = newAcceleration)
 		}
 	}
 }

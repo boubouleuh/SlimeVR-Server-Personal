@@ -43,6 +43,7 @@ object AppLogger {
 
 	val coroutines = noCoLogger("Coroutines")
 	val console = noCoLogger("Console")
+	val diagnostics = noCoLogger("Diagnostics")
 
 	// For the UDP receive thread, which blocks on the socket and handles each datagram inline. A
 	// suspend logger would need a coroutine there, and resuming one per packet costs more than the

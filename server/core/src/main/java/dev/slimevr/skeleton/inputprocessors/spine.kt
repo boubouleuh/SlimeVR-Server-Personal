@@ -144,6 +144,9 @@ const val ANGLE_MIN = 3f
 // How much to not prioritize a tracker with roll rotation
 const val ROLL_POW = 1.8f
 
+// Below this length squared a linear sum of quaternions is too close to zero to be normalized
+private const val QUATERNION_SUM_EPSILON = 1e-8f
+
 /**
  * Prioritize the rotation with the smallest local rotation to prevent one thigh driving the whole spine by itself.
  */
@@ -161,17 +164,23 @@ private fun localWeightedAverageRotation(inputSkeleton: InputSkeleton, bodyParts
 	}
 	val localLengthsSum = localLengths.sum()
 	val nbDivider = (numRotations - 1f)
-	return rotationsToAverage
-		.foldIndexed(Quaternion.ZERO) { i, acc, rotation ->
-			// Use the inverse ratio of the angle, accounting for the number of rotations
-			val ratio = abs(1f - (localLengths[i] / localLengthsSum)) / nbDivider
-			acc + (rotation * ratio)
-		}.unit()
+
+	// q and -q are the same rotation, so align every quaternion to the first one before summing
+	val reference = rotationsToAverage.first()
+	var acc = Quaternion.ZERO
+	for (i in rotationsToAverage.indices) {
+		// Use the inverse ratio of the angle, accounting for the number of rotations
+		val ratio = abs(1f - (localLengths[i] / localLengthsSum)) / nbDivider
+		acc += rotationsToAverage[i].twinNearest(reference) * ratio
+	}
+	return if (acc.lenSq() > QUATERNION_SUM_EPSILON) acc.unit() else reference
 }
 
 private fun weightedAverageRotation(sources: List<SpineSource>, reliabilities: Map<SpineSource, Reliability>, boneInputs: InputSkeleton, fromRotation: Quaternion?): Quaternion {
 	var accProportion = 0f
-	return sources.foldIndexed(Quaternion.ZERO) { i, acc, fromSource ->
+	var reference: Quaternion? = null
+	var acc = Quaternion.ZERO
+	sources.forEachIndexed { i, fromSource ->
 		val rotation = localWeightedAverageRotation(boneInputs, fromSource.parts, fromRotation ?: Quaternion.IDENTITY)
 		if (rotation != null) {
 			val proportion = if (i + 1 == sources.count()) {
@@ -182,11 +191,18 @@ private fun weightedAverageRotation(sources: List<SpineSource>, reliabilities: M
 			}
 			accProportion += proportion
 
-			acc + (rotation * proportion)
-		} else {
-			acc
+			val ref = reference
+			if (ref == null) {
+				reference = rotation
+				acc += rotation * proportion
+			} else {
+				// Align polarity before summing, otherwise q and -q cancel out
+				acc += rotation.twinNearest(ref) * proportion
+			}
 		}
-	}.unit()
+	}
+	val ref = reference ?: return Quaternion.IDENTITY
+	return if (acc.lenSq() > QUATERNION_SUM_EPSILON) acc.unit() else ref
 }
 
 private fun weightedAverageReliability(sources: List<SpineSource>, reliabilities: Map<SpineSource, Reliability>): Pair<Float, Float?> {
@@ -242,8 +258,14 @@ private fun interpolateForwardSide(fromRotation: Quaternion, toRotation: Quatern
 	// Work with the local rotation to avoid axes being ambiguous
 	val local = toRotation.localAbout(fromRotation)
 
-	// Decompose the local rotation into its twist (forward) and swing (remaining/sides) along the x-axis
-	val forward = local.project(Vector3.POS_X).unit()
+	// Decompose the local rotation into its twist (forward) and swing (remaining/sides) along the x-axis.
+	// A rotation of 180° around another axis has no forward twist at all, so the decomposition is
+	// undefined; fall back to a plain interpolation instead of dividing by a zero quaternion.
+	val projectedForward = local.project(Vector3.POS_X)
+	if (projectedForward.lenSq() < QUATERNION_SUM_EPSILON) {
+		return fromRotation.interpQ(toRotation, sideRatio)
+	}
+	val forward = projectedForward.unit()
 	val side = local / forward
 
 	// Scale each axis of the local rotation with our ratios
@@ -275,6 +297,11 @@ class SpineInputProcessor(val settings: Settings) : SkeletonInputProcessor {
 			val bodyPart = spineSource.parts.first()
 			val bone = boneInputs[bodyPart] ?: continue
 
+			// A tracked bone already has the rotation measured by its tracker. Imputing it from
+			// neighbours can amplify it or drag it away from the measurement (the negative self
+			// reliability of UPPER_CHEST used to extrapolate the chest tracker by ~13%).
+			if (bone.isRotationActive) continue
+
 			// Get reliabilities mapped to this spine bone
 			val reliabilities = SPINE_SOURCE_RELIABILITY_MAP[spineIndex].second
 
@@ -296,8 +323,8 @@ class SpineInputProcessor(val settings: Settings) : SkeletonInputProcessor {
 			val fromRotation = weightedAverageRotation(fromRotationSources, reliabilities, boneInputs, null)
 			val toRotation = weightedAverageRotation(toSources, reliabilities, boneInputs, fromRotation)
 
-			// We are interpolating as-if we were the To if From is empty
-			val sourceActive = bone.isRotationActive || from.isEmpty()
+			// We are interpolating as-if we were the To if From is empty (only inactive bones reach here)
+			val sourceActive = from.isEmpty()
 
 			// Calculate ratios from reliabilities
 			val forwardRatio = interpolateRatio(

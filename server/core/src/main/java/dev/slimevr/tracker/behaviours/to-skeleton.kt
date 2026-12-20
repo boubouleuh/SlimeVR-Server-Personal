@@ -4,6 +4,7 @@ import dev.slimevr.skeleton.SkeletonActions
 import dev.slimevr.tracker.Tracker
 import dev.slimevr.tracker.TrackerActions
 import dev.slimevr.tracker.TrackerBehaviour
+import dev.slimevr.tracker.TrackerState
 import dev.slimevr.util.isActive
 import dev.slimevr.util.isPresent
 import io.github.axisangles.ktmath.Vector3
@@ -14,6 +15,15 @@ import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.launchIn
 import kotlinx.coroutines.flow.onEach
 import solarxr_protocol.datatypes.BodyPart
+
+/**
+ * Position this tracker contributes to the skeleton.
+ *
+ * HEAD is the root of the FK chain, so it must stay at the raw HMD position. The tracker's
+ * `position` includes the eye-to-head-centre bone offset rotated by the head attitude; feeding
+ * that to the root would translate the whole body whenever the head pitches or yaws.
+ */
+internal fun TrackerState.skeletonBonePosition(bodyPart: BodyPart): Vector3? = if (bodyPart == BodyPart.HEAD) rawPosition ?: position else position
 
 class TrackerToSkeletonBehaviour : TrackerBehaviour {
 	var lastBodyPartSent: BodyPart? = null
@@ -40,7 +50,13 @@ class TrackerToSkeletonBehaviour : TrackerBehaviour {
 					.filter { it.bodyPart != null && it.status.isActive() }
 
 				activeState
-					.distinctUntilChanged { old, new -> old.rotation == new.rotation && old.acceleration == new.acceleration && old.position == new.position && old.pendingSkeletonResets == new.pendingSkeletonResets }
+					.distinctUntilChanged { old, new ->
+						old.rotation == new.rotation &&
+							old.acceleration == new.acceleration &&
+							old.position == new.position &&
+							old.rawPosition == new.rawPosition &&
+							old.pendingSkeletonResets == new.pendingSkeletonResets
+					}
 					.onEach { trackerState ->
 						trackerState.bodyPart?.let { bodyPart ->
 							val pendingResets = trackerState.pendingSkeletonResets
@@ -48,7 +64,7 @@ class TrackerToSkeletonBehaviour : TrackerBehaviour {
 								bodyPart,
 								trackerState.rotation,
 								trackerState.acceleration,
-								trackerState.position,
+								trackerState.skeletonBonePosition(bodyPart),
 							)
 
 							// Send bone data + resets (if any, to prevent allocation)

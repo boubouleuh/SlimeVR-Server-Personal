@@ -28,6 +28,7 @@ import dev.slimevr.desktop.utils.executeShellCommand
 import dev.slimevr.desktop.vrchat.createDesktopVRCConfigManager
 import dev.slimevr.desktop.vrchat.observeDesktopLocalIpAddress
 import dev.slimevr.desktop.vrchat.resolveDesktopLocalIpAddress
+import dev.slimevr.diagnostics.TrackingTrace
 import dev.slimevr.firmware.FirmwareManager
 import dev.slimevr.heightcalibration.HeightCalibrationManager
 import dev.slimevr.keybind.KeybindManager
@@ -37,6 +38,7 @@ import dev.slimevr.networkprofile.NetworkProfileManager
 import dev.slimevr.provisioning.ProvisioningManager
 import dev.slimevr.resets.ResetsManager
 import dev.slimevr.resolveConfigDirectory
+import dev.slimevr.resolveLogDirectory
 import dev.slimevr.routing.BoneRoutingManager
 import dev.slimevr.sentry.ErrorReportingManager
 import dev.slimevr.sentry.closeErrorReporting
@@ -85,6 +87,12 @@ fun main(args: Array<String>) = runBlocking<Unit>(appCoroutineExceptionHandler +
 	contextDebugEnabled = System.getProperty("slimevr.debug.context") == "true" ||
 		System.getenv("SLIMEVR_DEBUG_CONTEXT") == "true"
 
+	// Tracking trace is on by default while debugging; --no-tracking-trace or the env/property
+	// set to false disables it again.
+	TrackingTrace.enabled = System.getProperty("slimevr.debug.trackingTrace") != "false" &&
+		System.getenv("SLIMEVR_TRACKING_TRACE") != "false"
+	TrackingTrace.outputDirectory = resolveLogDirectory()?.resolve("traces")
+
 	val featureFlags = FeatureFlags()
 	for (arg in args) {
 		when (arg) {
@@ -92,6 +100,8 @@ fun main(args: Array<String>) = runBlocking<Unit>(appCoroutineExceptionHandler +
 			"--no-udev", "-u" -> featureFlags.skipCheckUdev = true
 			"--skeleton-ticks", "-st" -> AppLogger.ShouldDebug.skeletonTicks = true
 			"--event-dispatcher", "-ed" -> AppLogger.ShouldDebug.eventDispatcher = true
+			"--tracking-trace", "-tt" -> TrackingTrace.enabled = true
+			"--no-tracking-trace" -> TrackingTrace.enabled = false
 		}
 	}
 	if (CURRENT_PLATFORM != Platform.LINUX) featureFlags.skipCheckUdev = true
