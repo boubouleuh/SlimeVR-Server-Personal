@@ -17,6 +17,7 @@ import kotlin.math.sin
 import kotlin.math.sqrt
 import kotlin.random.Random
 import kotlin.test.Test
+import kotlin.test.assertFailsWith
 
 private const val AUDIT_HEIGHT = 1.6f
 
@@ -227,6 +228,34 @@ private fun auditReport(
 			"AUDIT_DIAG $scenario constrained=${diagnostics.constrainedBones.map { it.name }.sorted()} " +
 				"foot_rows=${diagnostics.footRows} position_rows=${diagnostics.positionRows}",
 		)
+	}
+}
+
+class AutoBoneReviewTest {
+	@Test
+	fun `fit with most foot rows rejected is rejected instead of reporting zero error`() = runTest {
+		val truth = auditTruth()
+		val prior = auditDefaultLengths()
+		val base = auditPlantedRecording(truth, frameCount = 300, seed = 13)
+		// Conflicting contacts: the head height is alternately too high and too low, so the ankle
+		// rows disagree by 24 cm and all get rejected, while the both-ankles-difference rows stay
+		// near zero. The fit must not report a near-zero foot error and succeed.
+		val frames = base.mapIndexed { index, frame ->
+			val dy = if (index % 2 == 0) 0.12f else -0.12f
+			val bones: BodyPartMap<RecordedBone> = bodyPartMap()
+			for ((part, rec) in frame.bones) {
+				bones[part] = if (part == BodyPart.HEAD) {
+					rec.copy(position = (rec.position ?: Vector3.ZERO) + Vector3(0f, dy, 0f))
+				} else {
+					rec
+				}
+			}
+			frame.copy(bones = bones)
+		}
+
+		assertFailsWith<IllegalStateException> {
+			AutoBone.process(frames, currentLengths = prior, prior = prior)
+		}
 	}
 }
 

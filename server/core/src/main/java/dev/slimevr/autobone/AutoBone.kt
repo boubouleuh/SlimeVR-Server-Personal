@@ -241,6 +241,16 @@ object AutoBone {
 	/** A fit worse than this RMS foot-floor error is rejected instead of being applied. */
 	private const val MAX_FINAL_ERROR = 0.03f
 
+	/**
+	 * Minimum share of admissible foot-contact rows that must remain inliers after outlier
+	 * rejection. The RMS error is only meaningful over the rows that survived, so without this
+	 * check a failed fit could reject every contradicting row and report an error of zero. Half is
+	 * the breakdown point of the robust fit: past it the majority of contacts disagree with the
+	 * model and the fit cannot be trusted. Tentative rows discarded by the bent-torso screening are
+	 * not admissible and neither count as inliers nor lower the required share.
+	 */
+	private const val MIN_FOOT_INLIER_FRACTION = 0.5
+
 	/** Perturbation used to measure the affine coefficients of the forward model. */
 	private const val LINEAR_STEP = 1.0
 
@@ -447,6 +457,18 @@ object AutoBone {
 			}
 			footError = if (footCount > 0) sqrt(footSumSq / footCount).toFloat() else 0f
 			onEpoch(epochs, epochs, footError, lengthsFor(p, params, currentLengths))
+		}
+
+		var admissibleFootRows = 0
+		var inlierFootRows = 0
+		for (i in rows.indices) {
+			if (rows[i].kind != RowKind.FOOT || rejected[i]) continue
+			admissibleFootRows++
+			if (robustWeights[i] > 0.0) inlierFootRows++
+		}
+		check(admissibleFootRows > 0 && inlierFootRows >= MIN_FOOT_INLIER_FRACTION * admissibleFootRows) {
+			"AutoBone fit failed: only $inlierFootRows of $admissibleFootRows admissible foot-contact rows " +
+				"are inliers (need at least ${MIN_FOOT_INLIER_FRACTION * 100f}%)"
 		}
 
 		check(footError <= MAX_FINAL_ERROR) {
