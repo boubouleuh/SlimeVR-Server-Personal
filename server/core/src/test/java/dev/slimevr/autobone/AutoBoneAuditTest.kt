@@ -332,6 +332,42 @@ class AutoBoneReviewTest {
 			"NECK was clamped, its posterior std (${neckStd} m) must not look well determined",
 		)
 	}
+
+	@Test
+	fun `repeating the same frames does not change the fit or its uncertainty`() = runTest {
+		val settings = buildTestSettings(backgroundScope)
+		val prior = realisticDefaultLengths()
+		val truth = heightMatched(
+			prior,
+			mapOf(SkeletonBone.UPPER_LEG to 1.05f, SkeletonBone.UPPER_CHEST to 0.94f, SkeletonBone.UPPER_WAIST to 1.06f),
+		)
+		val recording = RealisticRecording(settings, truth, prior, waistTracked = false)
+		val unique = recording.recording(300)
+		// The recording rate is higher than the pose moves: each sampled pose is held for 5 frames.
+		val repeated = unique.flatMap { frame -> List(5) { frame } }
+
+		val uniqueResult = AutoBone.process(unique, currentLengths = prior, prior = prior)
+		val repeatedResult = AutoBone.process(repeated, currentLengths = prior, prior = prior)
+
+		val uniqueDiagnostics = requireNotNull(uniqueResult.diagnostics)
+		val repeatedDiagnostics = requireNotNull(repeatedResult.diagnostics)
+		for (bone in AutoBone.ADJUSTABLE_BONES) {
+			assertEquals(
+				uniqueResult.lengths.getValue(bone),
+				repeatedResult.lengths.getValue(bone),
+				0.0002f,
+				"$bone length changed when frames were repeated",
+			)
+			val uniqueStd = uniqueDiagnostics.posteriorStd.getValue(bone)
+			val repeatedStd = repeatedDiagnostics.posteriorStd.getValue(bone)
+			assertEquals(
+				uniqueStd,
+				repeatedStd,
+				maxOf(0.01f * uniqueStd, 0.0001f),
+				"$bone posterior std changed when frames were repeated",
+			)
+		}
+	}
 }
 
 class AutoBoneAuditTest {
@@ -388,5 +424,56 @@ class AutoBoneAuditTest {
 		val frames = recording.recording(1500) { f, lengths -> sittingPose(f, lengths) }
 		val result = AutoBone.process(frames, currentLengths = prior, prior = prior)
 		auditReport("realistic_sitting", truth, prior, result)
+	}
+
+	@Test
+	fun `audit realistic partially measured torso with sensor noise`() = runTest {
+		val settings = buildTestSettings(backgroundScope)
+		val prior = realisticDefaultLengths()
+		val truth = heightMatched(
+			prior,
+			mapOf(SkeletonBone.UPPER_LEG to 1.05f, SkeletonBone.UPPER_CHEST to 0.94f, SkeletonBone.UPPER_WAIST to 1.06f),
+		)
+		val recording = RealisticRecording(settings, truth, prior, waistTracked = false)
+		val clean = recording.recording(1500)
+		val frames = auditAddNoise(clean, rotationSigmaRad = 0.5f * (PI / 180.0).toFloat(), positionSigma = 0.002f, seed = 55)
+		val result = AutoBone.process(frames, currentLengths = prior, prior = prior)
+		auditReport("realistic_partial_torso_noise", truth, prior, result)
+	}
+
+	@Test
+	fun `audit correlated repeated poses`() = runTest {
+		val settings = buildTestSettings(backgroundScope)
+		val prior = realisticDefaultLengths()
+		val truth = heightMatched(
+			prior,
+			mapOf(SkeletonBone.UPPER_LEG to 1.05f, SkeletonBone.UPPER_CHEST to 0.94f, SkeletonBone.UPPER_WAIST to 1.06f),
+		)
+		val recording = RealisticRecording(settings, truth, prior, waistTracked = false)
+		val unique = recording.recording(300)
+		val repeated = unique.flatMap { frame -> List(5) { frame } }
+		val uniqueResult = AutoBone.process(unique, currentLengths = prior, prior = prior)
+		val repeatedResult = AutoBone.process(repeated, currentLengths = prior, prior = prior)
+		auditReport("correlated_unique", truth, prior, uniqueResult)
+		auditReport("correlated_repeated5x", truth, prior, repeatedResult)
+	}
+
+	@Test
+	fun `audit realistic arm position trackers`() = runTest {
+		val settings = buildTestSettings(backgroundScope)
+		val prior = realisticDefaultLengths()
+		val truth = heightMatched(
+			prior,
+			mapOf(
+				SkeletonBone.SHOULDERS_DISTANCE to 1.10f,
+				SkeletonBone.SHOULDERS_WIDTH to 0.92f,
+				SkeletonBone.UPPER_ARM to 1.10f,
+				SkeletonBone.LOWER_ARM to 0.90f,
+			),
+		)
+		val recording = RealisticRecording(settings, truth, prior, waistTracked = false, armTrackers = true)
+		val frames = recording.recording(1500)
+		val result = AutoBone.process(frames, currentLengths = prior, prior = prior)
+		auditReport("realistic_arms", truth, prior, result)
 	}
 }

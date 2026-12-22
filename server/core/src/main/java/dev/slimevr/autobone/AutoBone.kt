@@ -341,9 +341,20 @@ object AutoBone {
 			}
 		}
 
+		// Consecutive frames are strongly correlated: only keep a new frame when the pose moved
+		// enough from the last kept one, so a held pose does not count as many independent rows.
+		val selectedFrames = ArrayList<AutoBoneFrame>()
+		var lastKept: AutoBoneFrame? = null
+		for (frame in usableFrames) {
+			if (lastKept == null || poseChanged(lastKept, frame)) {
+				selectedFrames.add(frame)
+				lastKept = frame
+			}
+		}
+
 		// The forward model is affine in the lengths, so its coefficients are built once.
 		val rows = ArrayList<ResidualRow>()
-		for (frame in usableFrames) {
+		for (frame in selectedFrames) {
 			val effective = effectiveFrame(frame, prior)
 			addFrameRows(frame, effective, params, currentLengths, p0, rows)
 		}
@@ -732,6 +743,23 @@ object AutoBone {
 			}
 		}
 		return EffectiveTorso(AutoBoneFrame(frame.floorLevel, frame.skeletonHeight, outBones), noise, usable, tentative)
+	}
+
+	/** Minimum pose change (rotation or head movement) for a frame to count as a new sample. */
+	private const val MIN_POSE_CHANGE_ANGLE = 1.0 * Math.PI / 180.0
+	private const val MIN_POSE_CHANGE_POSITION = 0.003f
+
+	private fun poseChanged(previous: AutoBoneFrame, current: AutoBoneFrame): Boolean {
+		val prevHead = previous.bones[BodyPart.HEAD]?.position ?: return true
+		val curHead = current.bones[BodyPart.HEAD]?.position ?: return true
+		if ((curHead - prevHead).len() > MIN_POSE_CHANGE_POSITION) return true
+		for (part in CHAIN_PARTS + ARM_PARTS) {
+			val a = previous.bones[part]?.takeIf { it.isRotationActive } ?: continue
+			val b = current.bones[part]?.takeIf { it.isRotationActive } ?: continue
+			val dot = abs(a.rotation.dot(b.rotation)).coerceIn(0f, 1f).toDouble()
+			if (2.0 * kotlin.math.acos(dot) > MIN_POSE_CHANGE_ANGLE) return true
+		}
+		return false
 	}
 
 	/** Whether at least one measured leg has its knee bent enough to be informative. */
