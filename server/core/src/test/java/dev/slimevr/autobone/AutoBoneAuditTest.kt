@@ -421,6 +421,35 @@ class AutoBoneReviewTest {
 	}
 
 	@Test
+	fun `seventy percent false contacts are rejected even with inlier ankle difference rows`() = runTest {
+		val truth = auditTruth()
+		val prior = auditDefaultLengths()
+		val base = auditPlantedRecording(truth, frameCount = 500, seed = 17)
+		// 30% clean frames, 70% false contacts where the whole body is shifted off the floor by
+		// +/-10 cm (both feet equally, so the left-right ankle difference rows stay near zero).
+		val frames = base.mapIndexed { index, frame ->
+			if (index % 10 < 3) {
+				frame
+			} else {
+				val dy = if ((index / 10) % 2 == 0) 0.10f else -0.10f
+				val bones: BodyPartMap<RecordedBone> = bodyPartMap()
+				for ((part, rec) in frame.bones) {
+					bones[part] = if (part == BodyPart.HEAD) {
+						rec.copy(position = (rec.position ?: Vector3.ZERO) + Vector3(0f, dy, 0f))
+					} else {
+						rec
+					}
+				}
+				frame.copy(bones = bones)
+			}
+		}
+
+		assertFailsWith<IllegalStateException> {
+			AutoBone.process(frames, currentLengths = prior, prior = prior)
+		}
+	}
+
+	@Test
 	fun `repeating the same frames does not change the fit or its uncertainty`() = runTest {
 		val settings = buildTestSettings(backgroundScope)
 		val prior = realisticDefaultLengths()

@@ -248,12 +248,14 @@ object AutoBone {
 	private const val MAX_FINAL_ERROR = 0.03f
 
 	/**
-	 * Minimum share of admissible foot-contact rows that must remain inliers after outlier
-	 * rejection. The RMS error is only meaningful over the rows that survived, so without this
-	 * check a failed fit could reject every contradicting row and report an error of zero. Half is
-	 * the breakdown point of the robust fit: past it the majority of contacts disagree with the
-	 * model and the fit cannot be trusted. Tentative rows discarded by the bent-torso screening are
-	 * not admissible and neither count as inliers nor lower the required share.
+	 * Minimum share of admissible absolute foot-contact rows that must remain inliers after
+	 * outlier rejection. The RMS error is only meaningful over the rows that survived, so without
+	 * this check a failed fit could reject every contradicting row and report an error of zero.
+	 * Half is the breakdown point of the robust fit: past it the majority of contacts disagree
+	 * with the model and the fit cannot be trusted. Ankle-difference rows do not count: they stay
+	 * near zero when both feet are uniformly off the floor and cannot vouch for floor contact.
+	 * Tentative rows discarded by the bent-torso screening are not admissible and neither count as
+	 * inliers nor lower the required share.
 	 */
 	private const val MIN_FOOT_INLIER_FRACTION = 0.5
 
@@ -272,7 +274,9 @@ object AutoBone {
 	 */
 	private const val CONSTRAINT_MIN_INFO_RATIO = 1.0
 
-	private enum class RowKind { FOOT, POSITION }
+	private enum class RowKind { FOOT, FOOT_DIFFERENCE, POSITION }
+
+	private fun RowKind.isFoot(): Boolean = this == RowKind.FOOT || this == RowKind.FOOT_DIFFERENCE
 
 	/** One planted foot of a frame: affine ankle Y coefficients, floor intercept and quality. */
 	private class FootObservation(
@@ -363,7 +367,7 @@ object AutoBone {
 			val effective = effectiveFrame(frame, prior)
 			addFrameRows(frame, effective, params, currentLengths, p0, rows)
 		}
-		require(rows.any { it.kind == RowKind.FOOT }) {
+		require(rows.any { it.kind.isFoot() }) {
 			"Recording has no usable head position or planted foot contact."
 		}
 
@@ -375,7 +379,7 @@ object AutoBone {
 		// reliable (unbent) frames. This lets a well-calibrated sitting/squat recording contribute
 		// while a bent pose whose orientation or contact is off (calibration error, feet not really
 		// on the floor) cannot drag the whole fit away from the upright frames.
-		val hasReliableFoot = rows.any { it.kind == RowKind.FOOT && !it.tentative }
+		val hasReliableFoot = rows.any { it.kind.isFoot() && !it.tentative }
 		if (hasReliableFoot && rows.any { it.tentative }) {
 			val reliableAllowed = BooleanArray(rows.size) { i -> !rows[i].tentative }
 			// The reliable rows can still contain inconsistent contacts; screen the tentative
@@ -390,9 +394,9 @@ object AutoBone {
 				if (r > HUBER_DELTA) {
 					rejected[i] = true
 					robustWeights[i] = 0.0
-					if (rows[i].kind == RowKind.FOOT) rejectedFootRows++
+					if (rows[i].kind.isFoot()) rejectedFootRows++
 				}
-				if (rows[i].kind == RowKind.FOOT) tentativeFootRows++
+				if (rows[i].kind.isFoot()) tentativeFootRows++
 			}
 			// If a large share of the bent-knee frames disagree with the upright ones, the bent
 			// poses as a whole are unreliable (orientation calibration off, feet not really flat on
@@ -429,7 +433,7 @@ object AutoBone {
 					r >= REJECT_DELTA -> 0.0
 					else -> HUBER_DELTA / r
 				}
-				if (row.kind == RowKind.FOOT && robustWeights[i] > 0.0) {
+				if (row.kind.isFoot() && robustWeights[i] > 0.0) {
 					footSumSq += r * r
 					footCount++
 				}
@@ -475,7 +479,7 @@ object AutoBone {
 			var footCount = 0
 			for (i in rows.indices) {
 				val row = rows[i]
-				if (row.kind != RowKind.FOOT || robustWeights[i] <= 0.0) continue
+				if (!row.kind.isFoot() || robustWeights[i] <= 0.0) continue
 				val r = dot(row.coefficients, p) - row.target
 				footSumSq += r * r
 				footCount++
@@ -487,6 +491,8 @@ object AutoBone {
 		var admissibleFootRows = 0
 		var inlierFootRows = 0
 		for (i in rows.indices) {
+			// Only absolute sole rows vouch for floor contact; ankle-difference rows are relative
+			// and stay inliers when both feet are uniformly off the floor.
 			if (rows[i].kind != RowKind.FOOT || rejected[i]) continue
 			admissibleFootRows++
 			if (robustWeights[i] > 0.0) inlierFootRows++
@@ -571,7 +577,7 @@ object AutoBone {
 			val row = rows[i]
 			if (robustWeights[i] <= 0.0) continue
 			when (row.kind) {
-				RowKind.FOOT -> footCount++
+				RowKind.FOOT, RowKind.FOOT_DIFFERENCE -> footCount++
 
 				RowKind.POSITION -> {
 					val r = dot(row.coefficients, p) - row.target
@@ -936,7 +942,7 @@ object AutoBone {
 					target,
 					quality / (2.0 * FLOOR_SIGMA * FLOOR_SIGMA),
 					robust = true,
-					kind = RowKind.FOOT,
+					kind = RowKind.FOOT_DIFFERENCE,
 					tentative = effective.tentative,
 				),
 			)
