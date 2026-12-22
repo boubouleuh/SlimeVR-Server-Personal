@@ -27,7 +27,13 @@ data class AutoBoneDiagnostics(
 	 * came from the data and not solely from the anthropometric prior.
 	 */
 	val constrainedBones: Set<SkeletonBone>,
-	/** Posterior standard deviation of each adjustable bone length, in meters. */
+	/** Adjustable bones whose fitted length hit a bone limit and was clamped there. */
+	val clampedBones: Set<SkeletonBone>,
+	/**
+	 * Posterior standard deviation of each adjustable bone length, in meters. For clamped bones,
+	 * which are only held at a limit, this is the prior sigma rather than a precision from the
+	 * clamping constraint.
+	 */
 	val posteriorStd: Map<SkeletonBone, Float>,
 	/** Fitted length minus the anthropometric prior, in meters. */
 	val priorDeviation: Map<SkeletonBone, Float>,
@@ -503,6 +509,7 @@ object AutoBone {
 		val priorDeviation = HashMap<SkeletonBone, Float>()
 		val posteriorStd = HashMap<SkeletonBone, Float>()
 		val constrainedBones = HashSet<SkeletonBone>()
+		val clampedBones = HashSet<SkeletonBone>()
 		// Information the measurement rows carry about each parameter (without the prior). A
 		// parameter with none simply stays at the prior, so its posterior std is the prior sigma
 		// and it must not be reported as poorly determined by the recording.
@@ -514,11 +521,19 @@ object AutoBone {
 			for (k in 0 until m) rowInformation[k] += w * coefficients[k] * coefficients[k]
 		}
 		for (k in 0 until m) {
-			val unit = DoubleArray(m)
-			unit[k] = 1.0
-			val column = solveSymmetricPositiveDefinite(h, unit)
-			val paramStd = sqrt(max(column[k], 0.0))
 			val param = params[k]
+			val paramStd: Double
+			if (fixed[k]) {
+				// The 1e12 diagonal used to hold the parameter at its limit is not measurement
+				// precision: report the bone as clamped and fall back to its prior uncertainty.
+				clampedBones.addAll(param.bones)
+				paramStd = param.sigma
+			} else {
+				val unit = DoubleArray(m)
+				unit[k] = 1.0
+				val column = solveSymmetricPositiveDefinite(h, unit)
+				paramStd = sqrt(max(column[k], 0.0))
+			}
 			for (i in param.bones.indices) {
 				val bone = param.bones[i]
 				priorDeviation[bone] = lengths.getValue(bone) - prior.getValue(bone)
@@ -547,6 +562,7 @@ object AutoBone {
 		return AutoBoneDiagnostics(
 			measuredBones = measured,
 			constrainedBones = constrainedBones,
+			clampedBones = clampedBones,
 			posteriorStd = posteriorStd,
 			priorDeviation = priorDeviation,
 			positionRmsError = positionRms,

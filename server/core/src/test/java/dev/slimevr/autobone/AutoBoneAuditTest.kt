@@ -1,6 +1,7 @@
 package dev.slimevr.autobone
 
 import dev.slimevr.buildTestSettings
+import dev.slimevr.skeleton.BONE_SPECS
 import dev.slimevr.skeleton.BodyPartMap
 import dev.slimevr.skeleton.bodyPartMap
 import dev.slimevr.skeleton.computeDefaultProportionsByBone
@@ -19,6 +20,7 @@ import kotlin.random.Random
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
+import kotlin.test.assertTrue
 
 private const val AUDIT_HEIGHT = 1.6f
 
@@ -227,6 +229,7 @@ private fun auditReport(
 	if (diagnostics != null) {
 		println(
 			"AUDIT_DIAG $scenario constrained=${diagnostics.constrainedBones.map { it.name }.sorted()} " +
+				"clamped=${diagnostics.clampedBones.map { it.name }.sorted()} " +
 				"foot_rows=${diagnostics.footRows} position_rows=${diagnostics.positionRows}",
 		)
 	}
@@ -308,6 +311,26 @@ class AutoBoneReviewTest {
 		assertFailsWith<IllegalArgumentException> {
 			AutoBone.process(frames, currentLengths = prior, prior = prior)
 		}
+	}
+
+	@Test
+	fun `clamped bones are reported as clamped instead of well determined`() = runTest {
+		val prior = auditDefaultLengths()
+		val neckMax = BONE_SPECS.getValue(SkeletonBone.NECK).max
+		val truth = prior + (SkeletonBone.NECK to neckMax + 0.02f)
+		val frames = auditPlantedRecording(truth, frameCount = 600, seed = 5)
+
+		val result = AutoBone.process(frames, currentLengths = prior, prior = truth)
+
+		assertEquals(neckMax, result.lengths.getValue(SkeletonBone.NECK), 1e-4f, "NECK")
+		val diagnostics = result.diagnostics
+		assertTrue(diagnostics != null)
+		assertTrue(SkeletonBone.NECK in diagnostics.clampedBones, "NECK should be reported as clamped")
+		val neckStd = diagnostics.posteriorStd.getValue(SkeletonBone.NECK)
+		assertTrue(
+			neckStd > 0.001f,
+			"NECK was clamped, its posterior std (${neckStd} m) must not look well determined",
+		)
 	}
 }
 
