@@ -377,8 +377,11 @@ object AutoBone {
 		// on the floor) cannot drag the whole fit away from the upright frames.
 		val hasReliableFoot = rows.any { it.kind == RowKind.FOOT && !it.tentative }
 		if (hasReliableFoot && rows.any { it.tentative }) {
-			val reliableWeights = DoubleArray(rows.size) { i -> if (rows[i].tentative) 0.0 else 1.0 }
-			val reliableFit = solve(rows, reliableWeights, params, BooleanArray(m), DoubleArray(m))
+			val reliableAllowed = BooleanArray(rows.size) { i -> !rows[i].tentative }
+			// The reliable rows can still contain inconsistent contacts; screen the tentative
+			// rows against a robust fit so those contacts cannot shift the reference fit and
+			// wrongly reject valid tentative frames.
+			val reliableFit = robustFit(rows, reliableAllowed, params, DEFAULT_EPOCHS)
 			var tentativeFootRows = 0
 			var rejectedFootRows = 0
 			for (i in rows.indices) {
@@ -1040,6 +1043,35 @@ object AutoBone {
 			for (j in 0 until k) h[j][k] = h[k][j]
 		}
 		return h to g
+	}
+
+	/**
+	 * Solves the weighted normal equations with the anthropometric prior and Huber/rejection
+	 * reweighting of every row allowed by [allowed], leaving the other rows out.
+	 */
+	private fun robustFit(
+		rows: List<ResidualRow>,
+		allowed: BooleanArray,
+		params: List<Param>,
+		epochs: Int,
+	): DoubleArray {
+		val m = params.size
+		val weights = DoubleArray(rows.size) { i -> if (allowed[i]) 1.0 else 0.0 }
+		var p = DoubleArray(m) { params[it].center }
+		repeat(epochs) {
+			p = solve(rows, weights, params, BooleanArray(m), DoubleArray(m))
+			for (i in rows.indices) {
+				if (!allowed[i] || !rows[i].robust) continue
+				val row = rows[i]
+				val r = abs(dot(row.coefficients, p) - row.target)
+				weights[i] = when {
+					r <= HUBER_DELTA -> 1.0
+					r >= REJECT_DELTA -> 0.0
+					else -> HUBER_DELTA / r
+				}
+			}
+		}
+		return p
 	}
 
 	/** Solves the weighted normal equations with the anthropometric prior. */

@@ -359,6 +359,68 @@ class AutoBoneReviewTest {
 	}
 
 	@Test
+	fun `tentative frames are screened against a robust reliable fit`() = runTest {
+		val settings = buildTestSettings(backgroundScope)
+		val prior = realisticDefaultLengths()
+		val truth = heightMatched(prior, mapOf(SkeletonBone.UPPER_LEG to 1.04f, SkeletonBone.UPPER_CHEST to 0.95f))
+		val recording = RealisticRecording(settings, truth, prior, waistTracked = false)
+
+		// Reliable upright frames (torso straight): they constrain the total height but cannot
+		// separate thigh from shin. Head yaw varies only to keep the pose subsampling from
+		// collapsing them into one sample.
+		val upright = (0 until 400).map { index ->
+			recording.frame(
+				truePose(
+					truth,
+					Quaternion.IDENTITY,
+					Quaternion.IDENTITY,
+					0f,
+					0f,
+					headRotation = spinY((index * 7f) % 360f),
+				),
+			)
+		}
+		// A minority of false contacts: the whole body sits above (or below) the floor reported
+		// by the feet, which still look planted and flat. Most disagree upward and a few downward
+		// so no single length change can explain them all.
+		val falseContacts = (0 until 250).map { index ->
+			val dy = if (index < 200) 0.25f else -0.10f
+			val frame = recording.frame(
+				truePose(
+					truth,
+					Quaternion.IDENTITY,
+					Quaternion.IDENTITY,
+					0f,
+					0f,
+					headRotation = spinY((index * 7f) % 360f),
+				),
+			)
+			val bones: BodyPartMap<RecordedBone> = bodyPartMap()
+			for ((part, rec) in frame.bones) {
+				bones[part] = if (part == BodyPart.HEAD) {
+					rec.copy(position = (rec.position ?: Vector3.ZERO) + Vector3(0f, dy, 0f))
+				} else {
+					rec
+				}
+			}
+			frame.copy(bones = bones)
+		}
+		// Tentative sitting frames (bent torso, bent knees) are the ones that separate thigh from
+		// shin; only the deep part of the sit cycle is kept so every frame stays tentative.
+		val sitting = (0 until 400).map { index ->
+			val cycle = 0.25f + 0.5f * index / 399f
+			recording.frame(sittingPose(cycle / 3f, truth))
+		}
+		val frames = (upright + falseContacts + sitting).shuffled(Random(61))
+
+		val result = AutoBone.process(frames, currentLengths = prior, prior = prior)
+		auditReport("review_tentative_robust_filter", truth, prior, result)
+
+		assertEquals(truth.getValue(SkeletonBone.UPPER_LEG), result.lengths.getValue(SkeletonBone.UPPER_LEG), 0.008f, "UPPER_LEG")
+		assertEquals(truth.getValue(SkeletonBone.LOWER_LEG), result.lengths.getValue(SkeletonBone.LOWER_LEG), 0.008f, "LOWER_LEG")
+	}
+
+	@Test
 	fun `repeating the same frames does not change the fit or its uncertainty`() = runTest {
 		val settings = buildTestSettings(backgroundScope)
 		val prior = realisticDefaultLengths()
