@@ -350,16 +350,29 @@ object AutoBone {
 			}
 		}
 
-		// Consecutive frames are strongly correlated: only keep a new frame when the pose moved
-		// enough from the last kept one, so a held pose does not count as many independent rows.
+		// Consecutive frames are strongly correlated: group frames into poses that barely moved
+		// and keep one representative per pose, so a held pose does not count as many independent
+		// rows. Pick the representative with the best foot-contact quality so a foot that is still
+		// moving when the pose stabilizes does not discard the settled frames that follow.
 		val selectedFrames = ArrayList<AutoBoneFrame>()
-		var lastKept: AutoBoneFrame? = null
+		var clusterStart: AutoBoneFrame? = null
+		var bestFrame: AutoBoneFrame? = null
+		var bestQuality = Double.NEGATIVE_INFINITY
 		for (frame in usableFrames) {
-			if (lastKept == null || poseChanged(lastKept, frame)) {
-				selectedFrames.add(frame)
-				lastKept = frame
+			if (clusterStart == null || poseChanged(clusterStart, frame)) {
+				bestFrame?.let { selectedFrames.add(it) }
+				clusterStart = frame
+				bestFrame = frame
+				bestQuality = footContactQuality(frame)
+			} else {
+				val quality = footContactQuality(frame)
+				if (quality > bestQuality) {
+					bestFrame = frame
+					bestQuality = quality
+				}
 			}
 		}
+		bestFrame?.let { selectedFrames.add(it) }
 
 		// The forward model is affine in the lengths, so its coefficients are built once.
 		val rows = ArrayList<ResidualRow>()
@@ -962,6 +975,15 @@ object AutoBone {
 			current = parentOf(current)
 		}
 		return true
+	}
+
+	/** Total quality of both feet's contacts, used to pick the best frame of a similar-pose cluster. */
+	private fun footContactQuality(frame: AutoBoneFrame): Double {
+		var quality = 0.0
+		for ((anklePart, footPart) in FEET) {
+			quality += plantedWeight(frame, footPart, anklePart) * footFlatWeight(frame, footPart)
+		}
+		return quality
 	}
 
 	/** Weight of a foot's floor-contact row: 1 when still, dropping as the foot moves. */

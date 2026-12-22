@@ -450,6 +450,33 @@ class AutoBoneReviewTest {
 	}
 
 	@Test
+	fun `similar frames keep the one with the best foot contact`() = runTest {
+		val prior = auditDefaultLengths()
+		val settled = auditPlantedFrame(auditIdentityPose(), prior)
+		fun withFootAcceleration(frame: AutoBoneFrame, acceleration: Vector3): AutoBoneFrame {
+			val bones: BodyPartMap<RecordedBone> = bodyPartMap()
+			for ((part, rec) in frame.bones) {
+				bones[part] = if (part == BodyPart.LEFT_LOWER_LEG || part == BodyPart.RIGHT_LOWER_LEG) {
+					rec.copy(acceleration = acceleration, isAccelerationActive = true)
+				} else {
+					rec
+				}
+			}
+			return frame.copy(bones = bones)
+		}
+		// The foot lands moving (planted weight far below MIN_CONTACT_WEIGHT) then stays still:
+		// all frames are the same pose, so only the settled frames have usable contacts.
+		val moving = withFootAcceleration(settled, Vector3(5f, 0f, 0f))
+		val still = withFootAcceleration(settled, Vector3.ZERO)
+		val frames = List(3) { moving } + List(10) { still }
+
+		val result = AutoBone.process(frames, currentLengths = prior, prior = prior)
+
+		assertTrue(requireNotNull(result.diagnostics).footRows > 0, "the settled contact rows were lost")
+		assertTrue(result.footRmsError < 0.002f, "foot RMS error too high: ${result.footRmsError}")
+	}
+
+	@Test
 	fun `repeating the same frames does not change the fit or its uncertainty`() = runTest {
 		val settings = buildTestSettings(backgroundScope)
 		val prior = realisticDefaultLengths()
