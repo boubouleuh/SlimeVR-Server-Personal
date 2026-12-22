@@ -485,7 +485,7 @@ class AutoBoneRealisticTest {
 		assertTrue(SkeletonBone.LOWER_WAIST !in diagnostics.measuredBones)
 		assertTrue(SkeletonBone.NECK !in diagnostics.measuredBones)
 		assertEquals(frames.size, diagnostics.framesTotal)
-		assertEquals(frames.size, diagnostics.framesUsed)
+		assertTrue(diagnostics.framesUsed in 1..frames.size, "framesUsed=${diagnostics.framesUsed}")
 		assertTrue(diagnostics.footRows > 0)
 		// The controllers have positions, but the forearms are imputed: the positions are unusable.
 		assertEquals(0, diagnostics.positionRows)
@@ -745,13 +745,19 @@ class AutoBoneRealisticTest {
 		val settings = buildTestSettings(backgroundScope)
 		val prior = realisticDefaultLengths()
 		val recording = RealisticRecording(settings, prior, prior, waistTracked = false)
-		val frames = recording.recording(900).mapIndexed { index, frame ->
+		val clean = recording.recording(900)
+		val frames = clean.mapIndexed { index, frame ->
 			if (index % 3 == 0) frame.copy(floorLevel = frame.floorLevel + 0.05f) else frame
 		}
 
 		val result = AutoBone.process(frames, currentLengths = prior, prior = prior)
+		val cleanResult = AutoBone.process(clean, currentLengths = prior, prior = prior)
 
-		assertEquals(600, result.diagnostics?.framesUsed)
+		val used = requireNotNull(result.diagnostics).framesUsed
+		val cleanUsed = requireNotNull(cleanResult.diagnostics).framesUsed
+		assertEquals(900, result.diagnostics?.framesTotal)
+		assertTrue(used in 1..600, "framesUsed=$used should count only the 600 floor-compatible frames")
+		assertTrue(used < cleanUsed, "filtered run used $used frames, clean run used $cleanUsed")
 		assertEquals(prior.getValue(SkeletonBone.UPPER_LEG), result.lengths.getValue(SkeletonBone.UPPER_LEG), 0.02f, "UPPER_LEG")
 	}
 

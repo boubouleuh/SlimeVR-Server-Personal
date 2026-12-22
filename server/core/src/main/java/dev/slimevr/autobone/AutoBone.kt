@@ -40,6 +40,7 @@ data class AutoBoneDiagnostics(
 	/** Root mean square residual of the positional trackers, in meters. */
 	val positionRmsError: Float,
 	val framesTotal: Int,
+	/** Frames actually selected for the fit after floor filtering and pose subsampling. */
 	val framesUsed: Int,
 	val footRows: Int,
 	val positionRows: Int,
@@ -525,7 +526,7 @@ object AutoBone {
 			proportions = ADJUSTABLE_BONES.associate { it.name to lengths.getValue(it) },
 			height = lengths.height(),
 			footRmsError = footError,
-			diagnostics = diagnostics(rows, robustWeights, params, fixed, fixedValues, p, lengths, prior, measured, frames.size, usableFrames.size),
+			diagnostics = diagnostics(rows, robustWeights, params, fixed, fixedValues, p, lengths, prior, measured, frames.size, selectedFrames.size),
 		)
 	}
 

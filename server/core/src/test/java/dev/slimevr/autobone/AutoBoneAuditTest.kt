@@ -477,6 +477,19 @@ class AutoBoneReviewTest {
 	}
 
 	@Test
+	fun `framesUsed counts only the frames selected after subsampling`() = runTest {
+		val prior = auditDefaultLengths()
+		val frame = auditPlantedFrame(auditIdentityPose(), prior)
+		val frames = List(4) { frame }
+
+		val result = AutoBone.process(frames, currentLengths = prior, prior = prior)
+
+		val diagnostics = requireNotNull(result.diagnostics)
+		assertEquals(4, diagnostics.framesTotal, "framesTotal")
+		assertEquals(1, diagnostics.framesUsed, "framesUsed")
+	}
+
+	@Test
 	fun `repeating the same frames does not change the fit or its uncertainty`() = runTest {
 		val settings = buildTestSettings(backgroundScope)
 		val prior = realisticDefaultLengths()
