@@ -334,6 +334,31 @@ class AutoBoneReviewTest {
 	}
 
 	@Test
+	fun `tiny rotation noise does not mark an unobservable bone as constrained`() = runTest {
+		val truth = auditTruth()
+		val prior = auditDefaultLengths()
+		val clean = auditPlantedRecording(truth, frameCount = 600, seed = 7)
+		val frames = auditAddNoise(
+			clean,
+			rotationSigmaRad = 0.02f * (PI / 180.0).toFloat(),
+			positionSigma = 0f,
+			seed = 99,
+		)
+
+		val result = AutoBone.process(frames, currentLengths = prior, prior = prior)
+		val diagnostics = requireNotNull(result.diagnostics)
+
+		assertTrue(SkeletonBone.UPPER_LEG in diagnostics.constrainedBones, "UPPER_LEG is constrained by the floor rows")
+		assertTrue(SkeletonBone.LOWER_LEG in diagnostics.constrainedBones, "LOWER_LEG is constrained by the floor rows")
+		// With an upright pelvis the hip width cannot be seen by the floor rows; the tiny random
+		// pelvis tilt is sensor noise and carries far less information than the prior.
+		assertTrue(
+			SkeletonBone.HIPS_WIDTH !in diagnostics.constrainedBones,
+			"HIPS_WIDTH has only noise-level information and should not be reported as constrained",
+		)
+	}
+
+	@Test
 	fun `repeating the same frames does not change the fit or its uncertainty`() = runTest {
 		val settings = buildTestSettings(backgroundScope)
 		val prior = realisticDefaultLengths()

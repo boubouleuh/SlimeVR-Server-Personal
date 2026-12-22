@@ -264,8 +264,13 @@ object AutoBone {
 
 	private const val FIXED_WEIGHT = 1e12
 
-	/** Below this row information a parameter is considered untouched by the measurements. */
-	private const val CONSTRAINT_EPSILON = 1e-9
+	/**
+	 * A parameter is reported as constrained only when the measurement rows carry at least this
+	 * multiple of its prior precision (1 / sigma²). A tiny nonzero row information (e.g. from
+	 * sensor noise tilting an otherwise unobservable bone) leaves the posterior essentially at the
+	 * prior, so it must not count as determined by the data.
+	 */
+	private const val CONSTRAINT_MIN_INFO_RATIO = 1.0
 
 	private enum class RowKind { FOOT, POSITION }
 
@@ -550,7 +555,10 @@ object AutoBone {
 				priorDeviation[bone] = lengths.getValue(bone) - prior.getValue(bone)
 				posteriorStd[bone] = (paramStd * param.weights[i]).toFloat()
 			}
-			if (rowInformation[k] > CONSTRAINT_EPSILON) constrainedBones.addAll(param.bones)
+			val priorPrecision = 1.0 / (param.sigma * param.sigma)
+			if (rowInformation[k] >= CONSTRAINT_MIN_INFO_RATIO * priorPrecision) {
+				constrainedBones.addAll(param.bones)
+			}
 		}
 
 		var posSumSq = 0.0
