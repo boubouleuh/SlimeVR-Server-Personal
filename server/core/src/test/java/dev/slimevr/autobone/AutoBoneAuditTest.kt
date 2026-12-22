@@ -1,0 +1,288 @@
+package dev.slimevr.autobone
+
+import dev.slimevr.buildTestSettings
+import dev.slimevr.skeleton.BodyPartMap
+import dev.slimevr.skeleton.bodyPartMap
+import dev.slimevr.skeleton.computeDefaultProportionsByBone
+import io.github.axisangles.ktmath.Quaternion
+import io.github.axisangles.ktmath.Vector3
+import kotlinx.coroutines.test.runTest
+import solarxr_protocol.datatypes.BodyPart
+import solarxr_protocol.rpc.SkeletonBone
+import kotlin.math.PI
+import kotlin.math.cos
+import kotlin.math.ln
+import kotlin.math.min
+import kotlin.math.sin
+import kotlin.math.sqrt
+import kotlin.random.Random
+import kotlin.test.Test
+
+private const val AUDIT_HEIGHT = 1.6f
+
+private val AUDIT_CHAIN_PARTS = listOf(
+	BodyPart.NECK,
+	BodyPart.UPPER_CHEST,
+	BodyPart.LOWER_CHEST,
+	BodyPart.UPPER_WAIST,
+	BodyPart.LOWER_WAIST,
+	BodyPart.HIP,
+	BodyPart.LEFT_UPPER_LEG,
+	BodyPart.LEFT_LOWER_LEG,
+	BodyPart.RIGHT_UPPER_LEG,
+	BodyPart.RIGHT_LOWER_LEG,
+)
+
+private fun auditDefaultLengths(): Map<SkeletonBone, Float> = computeDefaultProportionsByBone(AUDIT_HEIGHT).mapKeys { SkeletonBone.valueOf(it.key) }
+
+private fun auditTruth(): Map<SkeletonBone, Float> {
+	val base = auditDefaultLengths().toMutableMap()
+	val factors = mapOf(
+		SkeletonBone.NECK to 1.12f,
+		SkeletonBone.UPPER_CHEST to 0.93f,
+		SkeletonBone.LOWER_CHEST to 1.08f,
+		SkeletonBone.UPPER_WAIST to 0.95f,
+		SkeletonBone.LOWER_WAIST to 1.10f,
+		SkeletonBone.HIP to 1.15f,
+		SkeletonBone.HIPS_WIDTH to 1.10f,
+		SkeletonBone.UPPER_LEG to 1.06f,
+		SkeletonBone.LOWER_LEG to 0.96f,
+	)
+	for ((bone, factor) in factors) base[bone] = base.getValue(bone) * factor
+	return base
+}
+
+private fun auditIdentityPose(): Map<BodyPart, Quaternion> = AUDIT_CHAIN_PARTS.associateWith { Quaternion.IDENTITY }
+
+private fun auditLocalRotation(rng: Random, amplitude: Float): Quaternion {
+	val rx = (rng.nextFloat() * 2f - 1f) * amplitude
+	val ry = (rng.nextFloat() * 2f - 1f) * amplitude * 0.5f
+	val rz = (rng.nextFloat() * 2f - 1f) * amplitude * 0.5f
+	return Quaternion.rotationAroundXAxis(rx) *
+		Quaternion.rotationAroundYAxis(ry) *
+		Quaternion.rotationAroundZAxis(rz)
+}
+
+private fun auditSymmetricPose(rng: Random, amplitude: Float): Map<BodyPart, Quaternion> {
+	val world = HashMap<BodyPart, Quaternion>()
+	world[BodyPart.HEAD] = Quaternion.IDENTITY
+	var parent = Quaternion.IDENTITY
+	for (part in listOf(
+		BodyPart.NECK,
+		BodyPart.UPPER_CHEST,
+		BodyPart.LOWER_CHEST,
+		BodyPart.UPPER_WAIST,
+		BodyPart.LOWER_WAIST,
+	)) {
+		parent *= auditLocalRotation(rng, amplitude)
+		world[part] = parent
+	}
+	world[BodyPart.HIP] = Quaternion.IDENTITY
+	val upper = auditLocalRotation(rng, amplitude)
+	world[BodyPart.LEFT_UPPER_LEG] = upper
+	world[BodyPart.RIGHT_UPPER_LEG] = upper
+	val lower = upper * auditLocalRotation(rng, amplitude)
+	world[BodyPart.LEFT_LOWER_LEG] = lower
+	world[BodyPart.RIGHT_LOWER_LEG] = lower
+	return world
+}
+
+private fun auditBuildFrame(
+	world: Map<BodyPart, Quaternion>,
+	headPosition: Vector3,
+	floorLevel: Float = 0f,
+	liftedLeg: BodyPart? = null,
+): AutoBoneFrame {
+	val bones: BodyPartMap<RecordedBone> = bodyPartMap()
+	for (part in AutoBone.CHAIN_PARTS) {
+		val lifted = part == liftedLeg
+		bones[part] = RecordedBone(
+			rotation = world[part] ?: Quaternion.IDENTITY,
+			acceleration = if (lifted) Vector3(5f, 0f, 0f) else Vector3.ZERO,
+			position = if (part == BodyPart.HEAD) headPosition else null,
+			isRotationActive = true,
+			isAccelerationActive = lifted,
+			isPositionActive = part == BodyPart.HEAD,
+		)
+	}
+	return AutoBoneFrame(floorLevel = floorLevel, skeletonHeight = AUDIT_HEIGHT, bones = bones)
+}
+
+private fun auditPlantedFrame(world: Map<BodyPart, Quaternion>, truth: Map<SkeletonBone, Float>): AutoBoneFrame {
+	val probe = auditBuildFrame(world, Vector3.ZERO)
+	val skeleton = AutoBone.chainSkeleton(probe, truth)
+	val leftY = skeleton.getValue(BodyPart.LEFT_LOWER_LEG).tailPosition.y
+	val rightY = skeleton.getValue(BodyPart.RIGHT_LOWER_LEG).tailPosition.y
+	val headY = -min(leftY, rightY)
+	val liftedLeg = when {
+		rightY - leftY > 0.005f -> BodyPart.RIGHT_LOWER_LEG
+		leftY - rightY > 0.005f -> BodyPart.LEFT_LOWER_LEG
+		else -> null
+	}
+	return auditBuildFrame(world, Vector3(0f, headY, 0f), 0f, liftedLeg)
+}
+
+private fun auditPlantedRecording(
+	truth: Map<SkeletonBone, Float>,
+	frameCount: Int,
+	seed: Int,
+): List<AutoBoneFrame> {
+	val rng = Random(seed)
+	return (0 until frameCount).map { index ->
+		val world = if (index % 5 == 0) auditIdentityPose() else auditSymmetricPose(rng, 1.0f)
+		auditPlantedFrame(world, truth)
+	}
+}
+
+private fun gaussian(rng: Random): Double {
+	val u1 = rng.nextDouble().coerceIn(1e-12, 1.0)
+	val u2 = rng.nextDouble()
+	return sqrt(-2.0 * ln(u1)) * cos(2.0 * PI * u2)
+}
+
+private fun auditAddNoise(frames: List<AutoBoneFrame>, rotationSigmaRad: Float, positionSigma: Float, seed: Int): List<AutoBoneFrame> {
+	val rng = Random(seed)
+	return frames.map { frame ->
+		val bones: BodyPartMap<RecordedBone> = bodyPartMap()
+		for ((part, rec) in frame.bones) {
+			val noisyRotation = if (part != BodyPart.HEAD && rec.isRotationActive) {
+				val delta = Quaternion.fromRotationVector(
+					Vector3(
+						(gaussian(rng) * rotationSigmaRad).toFloat(),
+						(gaussian(rng) * rotationSigmaRad).toFloat(),
+						(gaussian(rng) * rotationSigmaRad).toFloat(),
+					),
+				)
+				delta * rec.rotation
+			} else {
+				rec.rotation
+			}
+			val noisyPosition = rec.position?.let { p ->
+				Vector3(
+					p.x + (gaussian(rng) * positionSigma).toFloat(),
+					p.y + (gaussian(rng) * positionSigma).toFloat(),
+					p.z + (gaussian(rng) * positionSigma).toFloat(),
+				)
+			}
+			bones[part] = rec.copy(rotation = noisyRotation, position = noisyPosition, isPositionActive = rec.isPositionActive && noisyPosition != null)
+		}
+		frame.copy(bones = bones)
+	}
+}
+
+private fun auditFalseContactFrame(truth: Map<SkeletonBone, Float>, rng: Random): AutoBoneFrame {
+	val world = auditSymmetricPose(rng, 0.25f).toMutableMap()
+	val tilt = (30f + 20f * rng.nextFloat()) * (PI / 180.0).toFloat()
+	world[BodyPart.RIGHT_LOWER_LEG] = Quaternion.rotationAroundXAxis(-tilt)
+	val frame = auditPlantedFrame(world, truth)
+	// The foot is actually above the floor, but the accelerometer reports it as still and flat.
+	val bones: BodyPartMap<RecordedBone> = bodyPartMap()
+	for ((part, rec) in frame.bones) {
+		bones[part] = rec.copy(acceleration = Vector3.ZERO, isAccelerationActive = false)
+	}
+	return frame.copy(bones = bones)
+}
+
+private fun auditFalseContactRecording(truth: Map<SkeletonBone, Float>, frameCount: Int, seed: Int): List<AutoBoneFrame> {
+	val rng = Random(seed)
+	return (0 until frameCount).map { auditFalseContactFrame(truth, rng) }
+}
+
+private fun auditReport(
+	scenario: String,
+	truth: Map<SkeletonBone, Float>,
+	prior: Map<SkeletonBone, Float>,
+	result: AutoBoneResult,
+) {
+	val diagnostics = result.diagnostics
+	var sq = 0.0
+	var worst = 0.0
+	var worstBone = ""
+	for (bone in AutoBone.ADJUSTABLE_BONES) {
+		val expected = truth.getValue(bone)
+		val actual = result.lengths.getValue(bone)
+		val errMm = (actual - expected) * 1000f
+		val stdMm = (diagnostics?.posteriorStd?.get(bone) ?: Float.NaN) * 1000f
+		val priorErrMm = (prior.getValue(bone) - expected) * 1000f
+		println(
+			"AUDIT $scenario ${bone.name} err_mm=%.2f prior_err_mm=%.2f std_mm=%.2f".format(errMm, priorErrMm, stdMm),
+		)
+		sq += errMm.toDouble() * errMm.toDouble()
+		if (kotlin.math.abs(errMm).toDouble() > worst) {
+			worst = kotlin.math.abs(errMm).toDouble()
+			worstBone = bone.name
+		}
+	}
+	val rms = sqrt(sq / AutoBone.ADJUSTABLE_BONES.size)
+	println(
+		"AUDIT_SUMMARY $scenario rms_mm=%.2f max_mm=%.2f max_bone=%s foot_rms_mm=%.2f".format(
+			rms,
+			worst,
+			worstBone,
+			result.footRmsError * 1000f,
+		),
+	)
+	if (diagnostics != null) {
+		println(
+			"AUDIT_DIAG $scenario constrained=${diagnostics.constrainedBones.map { it.name }.sorted()} " +
+				"foot_rows=${diagnostics.footRows} position_rows=${diagnostics.positionRows}",
+		)
+	}
+}
+
+class AutoBoneAuditTest {
+	@Test
+	fun `audit synthetic clean skeleton`() = runTest {
+		val truth = auditTruth()
+		val prior = auditDefaultLengths()
+		val frames = auditPlantedRecording(truth, frameCount = 1500, seed = 7)
+		val result = AutoBone.process(frames, currentLengths = prior, prior = prior)
+		auditReport("synthetic_clean", truth, prior, result)
+	}
+
+	@Test
+	fun `audit synthetic sensor noise`() = runTest {
+		val truth = auditTruth()
+		val prior = auditDefaultLengths()
+		val clean = auditPlantedRecording(truth, frameCount = 1500, seed = 7)
+		val frames = auditAddNoise(clean, rotationSigmaRad = 0.5f * (PI / 180.0).toFloat(), positionSigma = 0.002f, seed = 21)
+		val result = AutoBone.process(frames, currentLengths = prior, prior = prior)
+		auditReport("synthetic_noise", truth, prior, result)
+	}
+
+	@Test
+	fun `audit synthetic false contacts`() = runTest {
+		val truth = auditTruth()
+		val prior = auditDefaultLengths()
+		val clean = auditPlantedRecording(truth, frameCount = 1500, seed = 7)
+		val falseContacts = auditFalseContactRecording(truth, frameCount = 250, seed = 33)
+		val frames = (clean + falseContacts).shuffled(Random(41))
+		val result = AutoBone.process(frames, currentLengths = prior, prior = prior)
+		auditReport("synthetic_false_contacts", truth, prior, result)
+	}
+
+	@Test
+	fun `audit realistic partially measured torso`() = runTest {
+		val settings = buildTestSettings(backgroundScope)
+		val prior = realisticDefaultLengths()
+		val truth = heightMatched(
+			prior,
+			mapOf(SkeletonBone.UPPER_LEG to 1.05f, SkeletonBone.UPPER_CHEST to 0.94f, SkeletonBone.UPPER_WAIST to 1.06f),
+		)
+		val recording = RealisticRecording(settings, truth, prior, waistTracked = false)
+		val frames = recording.recording(1500)
+		val result = AutoBone.process(frames, currentLengths = prior, prior = prior)
+		auditReport("realistic_partial_torso", truth, prior, result)
+	}
+
+	@Test
+	fun `audit realistic sitting bent torso`() = runTest {
+		val settings = buildTestSettings(backgroundScope)
+		val prior = realisticDefaultLengths()
+		val truth = heightMatched(prior, mapOf(SkeletonBone.UPPER_LEG to 1.06f, SkeletonBone.UPPER_CHEST to 0.95f))
+		val recording = RealisticRecording(settings, truth, prior, waistTracked = false)
+		val frames = recording.recording(1500) { f, lengths -> sittingPose(f, lengths) }
+		val result = AutoBone.process(frames, currentLengths = prior, prior = prior)
+		auditReport("realistic_sitting", truth, prior, result)
+	}
+}
