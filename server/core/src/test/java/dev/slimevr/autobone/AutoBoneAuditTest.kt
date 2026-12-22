@@ -17,6 +17,7 @@ import kotlin.math.sin
 import kotlin.math.sqrt
 import kotlin.random.Random
 import kotlin.test.Test
+import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 
 private const val AUDIT_HEIGHT = 1.6f
@@ -254,6 +255,57 @@ class AutoBoneReviewTest {
 		}
 
 		assertFailsWith<IllegalStateException> {
+			AutoBone.process(frames, currentLengths = prior, prior = prior)
+		}
+	}
+
+	@Test
+	fun `frames with an imputed upper chest rotation do not bias the fit`() = runTest {
+		val truth = auditTruth()
+		val prior = auditDefaultLengths()
+		val good = auditPlantedRecording(truth, frameCount = 300, seed = 5)
+		// These frames were planted with a 40 degree forward-bent upper chest, then the chest
+		// tracker is dropped: the recorded/imputed rotation is upright instead. Using it as if it
+		// were measured makes the whole body 4 cm too tall and drags the fitted lengths down.
+		val bentWorld = auditIdentityPose().toMutableMap()
+		bentWorld[BodyPart.UPPER_CHEST] = Quaternion.rotationAroundXAxis(-40f * (PI / 180.0).toFloat())
+		val badTemplate = auditPlantedFrame(bentWorld, truth)
+		val bad = (0 until 600).map {
+			val bones: BodyPartMap<RecordedBone> = bodyPartMap()
+			for ((part, rec) in badTemplate.bones) {
+				bones[part] = if (part == BodyPart.UPPER_CHEST) {
+					rec.copy(rotation = Quaternion.IDENTITY, isRotationActive = false)
+				} else {
+					rec
+				}
+			}
+			badTemplate.copy(bones = bones)
+		}
+		val frames = (good + bad).shuffled(Random(7))
+
+		val result = AutoBone.process(frames, currentLengths = prior, prior = prior)
+
+		auditReport("review_imputed_boundary_torso", truth, prior, result)
+		for (bone in AutoBone.ADJUSTABLE_BONES) {
+			if (bone == SkeletonBone.HIPS_WIDTH) continue
+			val expected = truth.getValue(bone)
+			assertEquals(expected, result.lengths.getValue(bone), expected * 0.03f, bone.name)
+		}
+	}
+
+	@Test
+	fun `frames with an imputed hip rotation are not used as foot contacts`() = runTest {
+		val truth = auditTruth()
+		val prior = auditDefaultLengths()
+		val frames = auditPlantedRecording(truth, frameCount = 60, seed = 5).map { frame ->
+			val bones: BodyPartMap<RecordedBone> = bodyPartMap()
+			for ((part, rec) in frame.bones) {
+				bones[part] = if (part == BodyPart.HIP) rec.copy(isRotationActive = false) else rec
+			}
+			frame.copy(bones = bones)
+		}
+
+		assertFailsWith<IllegalArgumentException> {
 			AutoBone.process(frames, currentLengths = prior, prior = prior)
 		}
 	}

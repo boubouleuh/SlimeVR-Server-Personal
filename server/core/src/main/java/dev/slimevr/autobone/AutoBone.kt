@@ -674,7 +674,14 @@ object AutoBone {
 			val runEnd = i - 1
 			val topIndex = runStart - 1
 			val bottomIndex = runEnd + 1
-			if (topIndex < 0 || bottomIndex >= SPINE_CHAIN.size) continue
+			if (topIndex < 0 || bottomIndex >= SPINE_CHAIN.size) {
+				// A run touching UPPER_CHEST or HIP has no measured rotation on one side, so its
+				// recorded rotation is an imputation (e.g. from the spine processor) that cannot be
+				// reconstructed. Trusting it with zero noise would let a bent or missing chest/hip
+				// tracker drag the whole fit, so discard this frame's torso measurements.
+				usable = false
+				continue
+			}
 
 			val topRot = frame.bones[SPINE_CHAIN[topIndex]]?.rotation ?: continue
 			val bottomRot = frame.bones[SPINE_CHAIN[bottomIndex]]?.rotation ?: continue
