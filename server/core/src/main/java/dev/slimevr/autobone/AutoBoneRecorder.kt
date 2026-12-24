@@ -4,10 +4,13 @@ import dev.slimevr.skeleton.BodyPartMap
 import dev.slimevr.skeleton.InputSkeleton
 import dev.slimevr.skeleton.SkeletonState
 import dev.slimevr.skeleton.bodyPartMap
+import dev.slimevr.skeleton.inputprocessors.headRootTorsoRotation
+import dev.slimevr.skeleton.inputprocessors.neckRootShift
 import io.github.axisangles.ktmath.Quaternion
 import io.github.axisangles.ktmath.Vector3
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import solarxr_protocol.datatypes.BodyPart
 
 /** A bone input captured during an AutoBone recording. */
 data class RecordedBone(
@@ -124,6 +127,7 @@ class AutoBoneRecorder(
 					isPositionActive = input.isPositionActive,
 				)
 			}
+			removeNeckGuess(inputs, bones)
 			frames.add(AutoBoneFrame(state.floorLevel, state.skeletonHeight, bones))
 
 			val count = frames.size
@@ -144,6 +148,21 @@ class AutoBoneRecorder(
 				)
 			}
 		}
+	}
+
+	/**
+	 * The neck processor moves the head root by an amount that depends on the current neck length,
+	 * which is one of the things being fitted. Records the root and the neck as they were before.
+	 */
+	private fun removeNeckGuess(inputs: InputSkeleton, bones: BodyPartMap<RecordedBone>) {
+		val neck = inputs[BodyPart.NECK] ?: return
+		if (neck.isRotationActive) return
+		val chest = inputs[BodyPart.UPPER_CHEST] ?: return
+		val head = bones[BodyPart.HEAD] ?: return
+		val position = head.position ?: return
+		val torsoRotation = headRootTorsoRotation(inputs) ?: head.rotation
+		bones[BodyPart.HEAD] = head.copy(position = position - neckRootShift(torsoRotation, neck.rotation, neck.offset))
+		bones[BodyPart.NECK] = bones.getValue(BodyPart.NECK).copy(rotation = chest.rotation)
 	}
 
 	companion object {

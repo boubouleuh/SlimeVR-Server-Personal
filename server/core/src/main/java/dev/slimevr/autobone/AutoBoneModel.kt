@@ -1,0 +1,315 @@
+package dev.slimevr.autobone
+
+import dev.slimevr.skeleton.BONE_SPECS
+import dev.slimevr.skeleton.ComputedSkeleton
+import dev.slimevr.skeleton.parentOf
+import io.github.axisangles.ktmath.Vector3
+import solarxr_protocol.datatypes.BodyPart
+import solarxr_protocol.rpc.SkeletonBone
+import kotlin.math.max
+import kotlin.math.min
+import kotlin.math.sqrt
+
+// The unknowns of the fit and the linear equations the recording gives about them.
+
+/** The height-contributing bones, top to bottom. */
+internal val HEIGHT_CHAIN = listOf(
+	SkeletonBone.NECK,
+	SkeletonBone.UPPER_CHEST,
+	SkeletonBone.LOWER_CHEST,
+	SkeletonBone.UPPER_WAIST,
+	SkeletonBone.LOWER_WAIST,
+	SkeletonBone.HIP,
+	SkeletonBone.UPPER_LEG,
+	SkeletonBone.LOWER_LEG,
+)
+
+/** The body part whose rotation defines whether an adjustable bone's direction is measured. */
+private val BONE_ROTATION_PARTS = mapOf(
+	SkeletonBone.NECK to listOf(BodyPart.NECK),
+	SkeletonBone.UPPER_CHEST to listOf(BodyPart.UPPER_CHEST),
+	SkeletonBone.LOWER_CHEST to listOf(BodyPart.LOWER_CHEST),
+	SkeletonBone.UPPER_WAIST to listOf(BodyPart.UPPER_WAIST),
+	SkeletonBone.LOWER_WAIST to listOf(BodyPart.LOWER_WAIST),
+	SkeletonBone.HIP to listOf(BodyPart.HIP),
+	SkeletonBone.UPPER_LEG to listOf(BodyPart.LEFT_UPPER_LEG, BodyPart.RIGHT_UPPER_LEG),
+	SkeletonBone.LOWER_LEG to listOf(BodyPart.LEFT_LOWER_LEG, BodyPart.RIGHT_LOWER_LEG),
+	// The shoulders hang from the upper chest, their own trackers tell their direction
+	SkeletonBone.SHOULDERS_DISTANCE to listOf(BodyPart.LEFT_SHOULDER, BodyPart.RIGHT_SHOULDER),
+	SkeletonBone.SHOULDERS_WIDTH to listOf(BodyPart.UPPER_CHEST),
+	SkeletonBone.UPPER_ARM to listOf(BodyPart.LEFT_UPPER_ARM, BodyPart.RIGHT_UPPER_ARM),
+	SkeletonBone.LOWER_ARM to listOf(BodyPart.LEFT_LOWER_ARM, BodyPart.RIGHT_LOWER_ARM),
+)
+
+/** Standard deviation of a planted-ankle height, in meters. */
+private const val FLOOR_SIGMA = 0.01
+
+/** Standard deviation of a positional-tracker residual component, in meters. */
+private const val POSITION_SIGMA = 0.02
+
+/** Standard deviation of the user height (the HMD height calibration), in meters. */
+private const val HEIGHT_SIGMA = 0.01
+
+/** How far the real floor may be from the floor level the skeleton was using, in meters. */
+private const val FLOOR_LEVEL_SIGMA = 0.1
+
+/**
+ * Prior standard deviation of a measured bone, as a fraction of its expected length. About the
+ * spread of segment proportions between adults of the same height.
+ */
+private const val PRIOR_REL_SIGMA_MEASURED = 0.05
+
+/** Prior standard deviation of a bone whose rotation is imputed, as a fraction of its length. */
+private const val PRIOR_REL_SIGMA_UNMEASURED = 0.025
+
+/** Prior standard deviation of a shared scale of an imputed torso group. */
+private const val PRIOR_REL_SIGMA_GROUP = 0.05
+
+/** Prior standard deviation of the hip width, only weakly constrained by pelvis roll. */
+private const val PRIOR_REL_SIGMA_HIPS_WIDTH = 0.04
+
+/** Smallest prior standard deviation, in meters, so tiny bones keep a usable weight. */
+private const val MIN_PRIOR_SIGMA = 0.003
+
+/** Perturbation used to measure the affine coefficients of the forward model. */
+private const val LINEAR_STEP = 1.0
+
+/**
+ * A solved bone parameter: a bone length, or a shared scale factor for a group of tied bones.
+ * Bone lengths are `weights[i] * value` (weights are 1 for a single bone, the prior lengths for a
+ * group). The floor level is an extra unknown placed after the last parameter.
+ */
+internal class Param(
+	val bones: List<SkeletonBone>,
+	val weights: DoubleArray,
+	val center: Double,
+	val sigma: Double,
+	val minValue: Double,
+	val maxValue: Double,
+)
+
+/** Adjustable bones whose rotation is measured in at least half of the recorded frames. */
+internal fun measuredBones(frames: List<AutoBoneFrame>): Set<SkeletonBone> = AutoBone.ADJUSTABLE_BONES.filterTo(HashSet()) { bone ->
+	// Hip width has no direction of its own, it is never "measured"
+	val parts = BONE_ROTATION_PARTS[bone] ?: emptyList()
+	frames.count { frame -> parts.any { frame.bones[it]?.isRotationActive == true } } * 2 >= frames.size
+}
+
+/**
+ * The unknowns of the fit: consecutive unmeasured torso bones share one scale on the prior (their
+ * shape is kept, only their total length can move).
+ */
+internal fun buildParams(prior: Map<SkeletonBone, Float>, measured: Set<SkeletonBone>): List<Param> {
+	val params = ArrayList<Param>()
+	var i = 0
+	while (i < HEIGHT_CHAIN.size) {
+		if (HEIGHT_CHAIN[i] in measured) {
+			params.add(singleParam(HEIGHT_CHAIN[i], prior, PRIOR_REL_SIGMA_MEASURED))
+			i++
+			continue
+		}
+		var j = i
+		while (j < HEIGHT_CHAIN.size && HEIGHT_CHAIN[j] !in measured) j++
+		val run = HEIGHT_CHAIN.subList(i, j)
+		params.add(if (run.size == 1) singleParam(run[0], prior, PRIOR_REL_SIGMA_UNMEASURED) else groupParam(run, prior))
+		i = j
+	}
+	for (bone in AutoBone.ADJUSTABLE_BONES) {
+		if (bone in HEIGHT_CHAIN) continue
+		val relSigma = when {
+			bone == SkeletonBone.HIPS_WIDTH -> PRIOR_REL_SIGMA_HIPS_WIDTH
+			bone in measured -> PRIOR_REL_SIGMA_MEASURED
+			else -> PRIOR_REL_SIGMA_UNMEASURED
+		}
+		params.add(singleParam(bone, prior, relSigma))
+	}
+	return params
+}
+
+private fun singleParam(bone: SkeletonBone, prior: Map<SkeletonBone, Float>, relSigma: Double): Param {
+	val expected = prior.getValue(bone).toDouble()
+	val spec = BONE_SPECS.getValue(bone)
+	return Param(
+		bones = listOf(bone),
+		weights = doubleArrayOf(1.0),
+		center = expected,
+		sigma = max(relSigma * expected, MIN_PRIOR_SIGMA),
+		minValue = spec.min.toDouble(),
+		maxValue = spec.max.toDouble(),
+	)
+}
+
+private fun groupParam(bones: List<SkeletonBone>, prior: Map<SkeletonBone, Float>): Param {
+	val weights = DoubleArray(bones.size) { prior.getValue(bones[it]).toDouble() }
+	var minValue = Double.NEGATIVE_INFINITY
+	var maxValue = Double.POSITIVE_INFINITY
+	for ((k, bone) in bones.withIndex()) {
+		val spec = BONE_SPECS.getValue(bone)
+		minValue = max(minValue, spec.min / weights[k])
+		maxValue = min(maxValue, spec.max / weights[k])
+	}
+	return Param(bones, weights, center = 1.0, sigma = PRIOR_REL_SIGMA_GROUP, minValue, maxValue)
+}
+
+internal fun lengthsFor(p: DoubleArray, params: List<Param>, base: Map<SkeletonBone, Float>): Map<SkeletonBone, Float> {
+	val result = HashMap(base)
+	for (k in params.indices) {
+		val param = params[k]
+		for (i in param.bones.indices) {
+			result[param.bones[i]] = (p[k] * param.weights[i]).toFloat()
+		}
+	}
+	return result
+}
+
+/** Turns frames into linear equations over the unknowns. */
+internal class RowBuilder(
+	private val params: List<Param>,
+	private val baseLengths: Map<SkeletonBone, Float>,
+	private val prior: Map<SkeletonBone, Float>,
+) {
+	private val m = params.size
+	private val start = DoubleArray(m) { params[it].center }
+
+	/** Number of unknowns: every bone parameter plus the floor level. */
+	val size = m + 1
+
+	/** Gaussian priors on every unknown, and the total height tied to the user height. */
+	fun priorRows(floorLevel: Float): List<Row> {
+		val rows = ArrayList<Row>(size + 1)
+		for (k in 0 until m) {
+			val c = DoubleArray(size)
+			c[k] = 1.0
+			rows.add(Row(c, params[k].center, params[k].sigma, 1.0, RowKind.PRIOR))
+		}
+		val floor = DoubleArray(size)
+		floor[m] = 1.0
+		rows.add(Row(floor, floorLevel.toDouble(), FLOOR_LEVEL_SIGMA, 1.0, RowKind.PRIOR))
+
+		val height = DoubleArray(size)
+		for (k in 0 until m) {
+			val param = params[k]
+			for (i in param.bones.indices) {
+				if (param.bones[i] in HEIGHT_CHAIN) height[k] += param.weights[i]
+			}
+		}
+		val userHeight = HEIGHT_CHAIN.sumOf { prior.getValue(it).toDouble() }
+		rows.add(Row(height, userHeight, HEIGHT_SIGMA, 1.0, RowKind.PRIOR))
+		return rows
+	}
+
+	/**
+	 * Planted feet against the floor, and the height difference between both ankles when both are
+	 * planted, which does not depend on the torso nor on the floor.
+	 */
+	fun addFootRows(frame: AutoBoneFrame, rows: MutableList<Row>) {
+		val torso = effectiveTorso(frame, prior)
+		if (!torso.usable) return
+		val model = linearize(torso.frame) ?: return
+		val heightNoise = torso.heightNoise.toDouble()
+		val sigma = sqrt(FLOOR_SIGMA * FLOOR_SIGMA + heightNoise * heightNoise)
+
+		val planted = ArrayList<Row>(2)
+		for ((ankle, foot) in FEET) {
+			if (!legMeasured(frame, ankle)) continue
+			val quality = footContactWeight(frame, ankle, foot)
+			if (quality < MIN_CONTACT_WEIGHT) continue
+			// ankleY(p) - floor = 0
+			val row = model.row(ankle, component = 1, tail = true, measured = 0f, sigma, quality, RowKind.FOOT) ?: continue
+			row.coefficients[m] = -1.0
+			planted.add(row)
+		}
+		rows.addAll(planted)
+
+		if (planted.size == 2) {
+			val (left, right) = planted
+			rows.add(
+				Row(
+					DoubleArray(size) { left.coefficients[it] - right.coefficients[it] },
+					left.target - right.target,
+					FLOOR_SIGMA * sqrt(2.0),
+					min(left.quality, right.quality),
+					RowKind.FOOT_DIFFERENCE,
+				),
+			)
+		}
+	}
+
+	/** Predicted bone position against the measured one, for positional trackers (controllers). */
+	fun addPositionRows(frame: AutoBoneFrame, rows: MutableList<Row>) {
+		var model: LinearFrame? = null
+		for ((part, rec) in frame.bones) {
+			if (part == BodyPart.HEAD || !rec.isPositionActive) continue
+			val measured = rec.position ?: continue
+			if (!positionChainMeasured(frame, part)) continue
+			val linear = model ?: linearize(effectiveTorso(frame, prior).frame)?.also { model = it } ?: return
+			for (component in 0 until 3) {
+				val value = measured.component(component)
+				linear.row(part, component, tail = false, value, POSITION_SIGMA, 1.0, RowKind.POSITION)?.let { rows.add(it) }
+			}
+		}
+	}
+
+	/** The forward model of one frame: bone positions are affine in the unknowns. */
+	private inner class LinearFrame(
+		private val base: ComputedSkeleton,
+		private val perturbed: Array<ComputedSkeleton>,
+	) {
+		/** Equation "predicted [component] of [part] = [measured]", or null if [part] is absent. */
+		fun row(
+			part: BodyPart,
+			component: Int,
+			tail: Boolean,
+			measured: Float,
+			sigma: Double,
+			quality: Double,
+			kind: RowKind,
+		): Row? {
+			fun ComputedSkeleton.value(): Double? {
+				val bone = this[part] ?: return null
+				val position = if (tail) bone.tailPosition else bone.headPosition
+				return position.component(component).toDouble()
+			}
+			val baseValue = base.value() ?: return null
+			val coefficients = DoubleArray(size)
+			var target = measured - baseValue
+			for (k in 0 until m) {
+				coefficients[k] = ((perturbed[k].value() ?: return null) - baseValue) / LINEAR_STEP
+				target += coefficients[k] * start[k]
+			}
+			return Row(coefficients, target, sigma, quality, kind)
+		}
+	}
+
+	private fun linearize(frame: AutoBoneFrame): LinearFrame? {
+		if (frame.bones[BodyPart.HEAD]?.position == null) return null
+		fun evaluate(p: DoubleArray) = AutoBone.chainSkeleton(frame, lengthsFor(p, params, baseLengths))
+		val perturbed = Array(m) { k ->
+			val p = start.copyOf()
+			p[k] += LINEAR_STEP
+			evaluate(p)
+		}
+		return LinearFrame(evaluate(start), perturbed)
+	}
+}
+
+/**
+ * Whether the predicted head position of [part] only depends on measured rotations. NECK counts as
+ * measured when UPPER_CHEST is, because an untracked neck follows the chest.
+ */
+private fun positionChainMeasured(frame: AutoBoneFrame, part: BodyPart): Boolean {
+	var current = parentOf(part)
+	while (current != null && current != BodyPart.HEAD) {
+		val active = frame.bones[current]?.isRotationActive == true
+		val trusted = active || (current == BodyPart.NECK && frame.bones[BodyPart.UPPER_CHEST]?.isRotationActive == true)
+		if (!trusted) return false
+		current = parentOf(current)
+	}
+	return true
+}
+
+private fun Vector3.component(component: Int): Float = when (component) {
+	0 -> x
+	1 -> y
+	else -> z
+}

@@ -4,6 +4,7 @@ import dev.slimevr.autobone.AutoBone
 import dev.slimevr.autobone.AutoBoneRecorder
 import dev.slimevr.autobone.AutoBoneRecordingFile
 import dev.slimevr.autobone.AutoBoneResult
+import dev.slimevr.autobone.HEIGHT_CHAIN
 import dev.slimevr.autobone.RecordingState
 import dev.slimevr.config.UserConfig
 import dev.slimevr.config.UserConfigActions
@@ -14,7 +15,6 @@ import dev.slimevr.skeleton.BONE_SPECS
 import dev.slimevr.skeleton.Skeleton
 import dev.slimevr.skeleton.computeDefaultProportionsByBone
 import dev.slimevr.skeleton.configToBoneValues
-import dev.slimevr.skeleton.height
 import dev.slimevr.skeleton.reportProportionsMethodUsage
 import dev.slimevr.solarxr.SolarXRBridge
 import dev.slimevr.solarxr.SolarXRBridgeBehaviour
@@ -187,7 +187,8 @@ class AutoBoneBehaviour(
 				AppLogger.skeleton.info(
 					"[AutoBone] Diagnostics: measured=${diagnostics.measuredBones.sortedBy { it.ordinal }.joinToString(",") { it.name }}, " +
 						"constrained=${diagnostics.constrainedBones.sortedBy { it.ordinal }.joinToString(",") { it.name }}, " +
-						"frames ${diagnostics.framesUsed}/${diagnostics.framesTotal}, foot rows ${diagnostics.footRows}, " +
+						"poses ${diagnostics.framesUsed} from ${diagnostics.framesTotal} frames (${diagnostics.flexedPoses} squat/sit), " +
+						"floor %.3f m, foot rows ${diagnostics.footRows}, ".format(diagnostics.floorLevel) +
 						"position rows ${diagnostics.positionRows}, position RMS %.4f m; deviation from prior (m) ± posterior std: %s"
 							.format(diagnostics.positionRmsError, details),
 				)
@@ -223,45 +224,11 @@ class AutoBoneBehaviour(
 
 	private fun applyResult(receiver: SolarXRBridge) {
 		val result = lastResult ?: return
-		val diagnostics = result.diagnostics
 		val current = userConfig.context.state.value.data
-		val currentLengths = configToBoneValues(current.proportions)
-
-		// Keep the user's current value for any bone the fit could not determine (untouched by the
-		// measurements, or too uncertain): applying a value that is really just the prior (or a
-		// noisy guess) would silently overwrite their calibrated proportions.
-		val proportionsToApply = HashMap<String, Float>()
-		val skipped = ArrayList<SkeletonBone>()
-		for ((name, value) in result.proportions) {
-			val bone = SkeletonBone.valueOf(name)
-			val constrained = diagnostics?.constrainedBones?.contains(bone) ?: true
-			val std = diagnostics?.posteriorStd?.get(bone) ?: 0f
-			if (diagnostics != null && (!constrained || std > POORLY_DETERMINED_STD)) {
-				skipped.add(bone)
-			} else {
-				proportionsToApply[name] = value
-			}
-		}
-		if (skipped.isNotEmpty()) {
-			val names = skipped.joinToString { it.name }
-			receiver.context.scope.launch {
-				AppLogger.skeleton.warn("[AutoBone] Keeping current proportions for poorly determined bones: $names")
-			}
-		}
-
-		val mergedLengths = result.lengths.toMutableMap()
-		for (bone in skipped) {
-			currentLengths[bone]?.let { mergedLengths[bone] = it }
-		}
-		val appliedHeight = mergedLengths.height()
-		userConfig.context.dispatch(
-			UserConfigActions.Update {
-				copy(
-					userHeight = appliedHeight,
-					proportions = proportions + proportionsToApply,
-				)
-			},
-		)
+		val proportions = current.proportions + proportionsToApply(result)
+		// The user height comes from the headset calibration and anchored the fit: writing the
+		// fitted sum back would let it drift from one calibration to the next.
+		userConfig.context.dispatch(UserConfigActions.Update { copy(proportions = proportions) })
 		reportProportionsMethodUsage(errorReporting, "autobone")
 	}
 
@@ -288,5 +255,18 @@ class AutoBoneBehaviour(
 	companion object {
 		private const val PROGRESS_STEP = 5
 		private const val POORLY_DETERMINED_STD = 0.02f
+	}
+}
+
+/**
+ * The fitted lengths to write. The bones making up the height are applied together, since the fit
+ * only holds as a whole. The others do not take part in that sum, so one the recording said nothing
+ * about keeps the user's value.
+ */
+internal fun proportionsToApply(result: AutoBoneResult): Map<String, Float> {
+	val constrained = result.diagnostics?.constrainedBones
+	return result.proportions.filterKeys { name ->
+		val bone = SkeletonBone.valueOf(name)
+		bone in HEIGHT_CHAIN || constrained == null || bone in constrained
 	}
 }

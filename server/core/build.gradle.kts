@@ -71,6 +71,11 @@ tasks.withType<JavaCompile> {
 tasks.withType<Test> {
 	systemProperty("file.encoding", "UTF-8")
 	useJUnitPlatform()
+	// Folder of real AutoBone recordings for AutoBoneReplayTest (skipped when not given)
+	providers.gradleProperty("autobone.replayDir").orNull?.let {
+		systemProperty("autobone.replayDir", it)
+		outputs.upToDateWhen { false }
+	}
 }
 tasks.withType<Javadoc> {
 	options.encoding = "UTF-8"

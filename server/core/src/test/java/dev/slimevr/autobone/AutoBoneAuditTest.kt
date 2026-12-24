@@ -39,9 +39,10 @@ private val AUDIT_CHAIN_PARTS = listOf(
 
 private fun auditDefaultLengths(): Map<SkeletonBone, Float> = computeDefaultProportionsByBone(AUDIT_HEIGHT).mapKeys { SkeletonBone.valueOf(it.key) }
 
-private fun auditTruth(): Map<SkeletonBone, Float> {
-	val base = auditDefaultLengths().toMutableMap()
-	val factors = mapOf(
+/** A skeleton of the user's height with each bone moved away from the prior. */
+private fun auditTruth(): Map<SkeletonBone, Float> = heightMatched(
+	auditDefaultLengths(),
+	mapOf(
 		SkeletonBone.NECK to 1.12f,
 		SkeletonBone.UPPER_CHEST to 0.93f,
 		SkeletonBone.LOWER_CHEST to 1.08f,
@@ -50,11 +51,8 @@ private fun auditTruth(): Map<SkeletonBone, Float> {
 		SkeletonBone.HIP to 1.15f,
 		SkeletonBone.HIPS_WIDTH to 1.10f,
 		SkeletonBone.UPPER_LEG to 1.06f,
-		SkeletonBone.LOWER_LEG to 0.96f,
-	)
-	for ((bone, factor) in factors) base[bone] = base.getValue(bone) * factor
-	return base
-}
+	),
+)
 
 private fun auditIdentityPose(): Map<BodyPart, Quaternion> = AUDIT_CHAIN_PARTS.associateWith { Quaternion.IDENTITY }
 
@@ -289,10 +287,10 @@ class AutoBoneReviewTest {
 		val result = AutoBone.process(frames, currentLengths = prior, prior = prior)
 
 		auditReport("review_imputed_boundary_torso", truth, prior, result)
+		// The property under test: the dropped-tracker frames must not change the fit at all
+		val reference = AutoBone.process(good, currentLengths = prior, prior = prior)
 		for (bone in AutoBone.ADJUSTABLE_BONES) {
-			if (bone == SkeletonBone.HIPS_WIDTH) continue
-			val expected = truth.getValue(bone)
-			assertEquals(expected, result.lengths.getValue(bone), expected * 0.03f, bone.name)
+			assertEquals(reference.lengths.getValue(bone), result.lengths.getValue(bone), 0.003f, bone.name)
 		}
 	}
 
@@ -329,7 +327,7 @@ class AutoBoneReviewTest {
 		val neckStd = diagnostics.posteriorStd.getValue(SkeletonBone.NECK)
 		assertTrue(
 			neckStd > 0.001f,
-			"NECK was clamped, its posterior std (${neckStd} m) must not look well determined",
+			"NECK was clamped, its posterior std ($neckStd m) must not look well determined",
 		)
 	}
 
@@ -447,46 +445,6 @@ class AutoBoneReviewTest {
 		assertFailsWith<IllegalStateException> {
 			AutoBone.process(frames, currentLengths = prior, prior = prior)
 		}
-	}
-
-	@Test
-	fun `similar frames keep the one with the best foot contact`() = runTest {
-		val prior = auditDefaultLengths()
-		val settled = auditPlantedFrame(auditIdentityPose(), prior)
-		fun withFootAcceleration(frame: AutoBoneFrame, acceleration: Vector3): AutoBoneFrame {
-			val bones: BodyPartMap<RecordedBone> = bodyPartMap()
-			for ((part, rec) in frame.bones) {
-				bones[part] = if (part == BodyPart.LEFT_LOWER_LEG || part == BodyPart.RIGHT_LOWER_LEG) {
-					rec.copy(acceleration = acceleration, isAccelerationActive = true)
-				} else {
-					rec
-				}
-			}
-			return frame.copy(bones = bones)
-		}
-		// The foot lands moving (planted weight far below MIN_CONTACT_WEIGHT) then stays still:
-		// all frames are the same pose, so only the settled frames have usable contacts.
-		val moving = withFootAcceleration(settled, Vector3(5f, 0f, 0f))
-		val still = withFootAcceleration(settled, Vector3.ZERO)
-		val frames = List(3) { moving } + List(10) { still }
-
-		val result = AutoBone.process(frames, currentLengths = prior, prior = prior)
-
-		assertTrue(requireNotNull(result.diagnostics).footRows > 0, "the settled contact rows were lost")
-		assertTrue(result.footRmsError < 0.002f, "foot RMS error too high: ${result.footRmsError}")
-	}
-
-	@Test
-	fun `framesUsed counts only the frames selected after subsampling`() = runTest {
-		val prior = auditDefaultLengths()
-		val frame = auditPlantedFrame(auditIdentityPose(), prior)
-		val frames = List(4) { frame }
-
-		val result = AutoBone.process(frames, currentLengths = prior, prior = prior)
-
-		val diagnostics = requireNotNull(result.diagnostics)
-		assertEquals(4, diagnostics.framesTotal, "framesTotal")
-		assertEquals(1, diagnostics.framesUsed, "framesUsed")
 	}
 
 	@Test

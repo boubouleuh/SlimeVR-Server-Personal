@@ -180,6 +180,7 @@ class AutoBoneBehaviourTest {
 		runCurrent()
 
 		// Record synthetic planted frames through the recorder.
+		val before = config.userConfig.context.state.value.data
 		val frames = syntheticFrames(truth(), 200)
 		bridge.rpcDispatcher.emit(AutoBoneProcessRequest(AutoBoneProcessType.RECORD))
 		runCurrent()
@@ -211,9 +212,6 @@ class AutoBoneBehaviourTest {
 		bridge.rpcDispatcher.emit(AutoBoneApplyRequest())
 		runCurrent()
 		val user = config.userConfig.context.state.value.data
-		for (part in lastParts.values) {
-			assertEquals(part.value, user.proportions.getValue(part.bone.name), 1e-4f, part.bone.name)
-		}
 		val heightBones = listOf(
 			SkeletonBone.NECK,
 			SkeletonBone.UPPER_CHEST,
@@ -224,7 +222,13 @@ class AutoBoneBehaviourTest {
 			SkeletonBone.UPPER_LEG,
 			SkeletonBone.LOWER_LEG,
 		)
-		val expectedHeight = heightBones.sumOf { lastParts.getValue(it).value.toDouble() }.toFloat()
-		assertEquals(expectedHeight, user.userHeight, 1e-4f)
+		// The height bones are applied together, as fitted
+		for (bone in heightBones) {
+			assertEquals(lastParts.getValue(bone).value, user.proportions.getValue(bone.name), 1e-4f, bone.name)
+		}
+		// The recording has no arm tracker: the arms keep what the user had
+		assertEquals(before.proportions[SkeletonBone.UPPER_ARM.name], user.proportions[SkeletonBone.UPPER_ARM.name])
+		// The height comes from the headset calibration, AutoBone does not rewrite it
+		assertEquals(before.userHeight, user.userHeight)
 	}
 }

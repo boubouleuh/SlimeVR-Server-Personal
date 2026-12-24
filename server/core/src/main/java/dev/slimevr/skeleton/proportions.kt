@@ -121,11 +121,8 @@ val BONE_SPECS: Map<SkeletonBone, BoneSpec> = mapOf(
 	SkeletonBone.LOWER_WAIST to BoneSpec(default = 0.105f, min = 0.01f, max = 0.5f, curve = LINEAR_WITH_HEIGHT),
 	SkeletonBone.HIP to BoneSpec(default = 0.05f, min = 0.01f, max = 0.3f, curve = LINEAR_WITH_HEIGHT),
 	SkeletonBone.HIPS_WIDTH to BoneSpec(default = 0.23f, min = 0.01f, max = 0.6f, curve = LINEAR_WITH_HEIGHT),
-	// Thigh and shank are nearly equal in human proportions (~0.245 and ~0.246 of stature);
-	// the old lower-leg default was 25% longer than the thigh, which pushed the thighs too short
-	// and the shins too long on every default skeleton.
-	SkeletonBone.UPPER_LEG to BoneSpec(default = 0.38f, min = 0.01f, max = 0.8f, curve = UPPER_LEG_LENGTH_BY_STATURE),
-	SkeletonBone.LOWER_LEG to BoneSpec(default = 0.38f, min = 0.01f, max = 0.8f, curve = LOWER_LEG_LENGTH_BY_STATURE),
+	SkeletonBone.UPPER_LEG to BoneSpec(default = 0.4f, min = 0.01f, max = 0.8f, curve = UPPER_LEG_LENGTH_BY_STATURE),
+	SkeletonBone.LOWER_LEG to BoneSpec(default = 0.5f, min = 0.01f, max = 0.8f, curve = LOWER_LEG_LENGTH_BY_STATURE),
 	SkeletonBone.FOOT_LENGTH to BoneSpec(default = 0.115f, min = 0.01f, max = 0.35f, curve = FOOT_LENGTH_BY_STATURE),
 	SkeletonBone.FOOT_SHIFT to BoneSpec(default = -0.02f, min = -0.2f, max = 0.2f, curve = LINEAR_WITH_HEIGHT),
 	SkeletonBone.SHOULDERS_DISTANCE to BoneSpec(default = 0.105f, min = 0f, max = 0.25f, curve = LINEAR_WITH_HEIGHT),
