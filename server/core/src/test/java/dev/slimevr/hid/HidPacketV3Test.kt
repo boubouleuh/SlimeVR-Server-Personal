@@ -83,7 +83,7 @@ class HidPacketV3Test {
 
 	@Test
 	fun `stops when a declared length overruns the report`() {
-		// One good RSSI packet, then a device-info header (21 bytes) with only 4 bytes left
+		// One good RSSI packet, then a device-info header (22 bytes) with only 4 bytes left
 		val good = packet(1, 8, 3, 20)
 		val truncatedHeader = packet(2, HIDPacketIdV3.DEVICE_INFO.id, 9, 9)
 		val data = ByteArray(good.size + truncatedHeader.size)
@@ -91,22 +91,6 @@ class HidPacketV3Test {
 		truncatedHeader.copyInto(data, good.size)
 
 		assertEquals(1, parseHIDBundleV3(data, data.size).size)
-	}
-
-	@Test
-	fun `decodes back to back variable length dongle info packets`() {
-		val model = "Butterfly".encodeToByteArray().map { it.toInt() }.toIntArray()
-		val maker = "SlimeVR".encodeToByteArray().map { it.toInt() }.toIntArray()
-		val data = bundle(
-			packet(0, 205, 2, model.size, *model),
-			packet(0, 205, 3, maker.size, *maker),
-		)
-
-		val packets = parseHIDBundleV3(data)
-
-		assertEquals(2, packets.size)
-		assertEquals("Butterfly", assertIs<HIDDongleInfo.Model>(packets[0]).value)
-		assertEquals("SlimeVR", assertIs<HIDDongleInfo.Manufacturer>(packets[1]).value)
 	}
 
 	@Test

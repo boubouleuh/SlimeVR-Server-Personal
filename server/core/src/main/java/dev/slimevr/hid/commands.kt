@@ -11,30 +11,30 @@ private fun frame(vararg bytes: Byte): ByteArray {
 	return out
 }
 
-fun encodeServerHello(): ByteArray {
-	val now = System.currentTimeMillis()
-	return frame(
-		0,
-		HIDPacketIdV3.SERVER_HELLO.id.toByte(),
-		HID_PROTOCOL_V3.toByte(),
-		SERVER_TYPE_OFFICIAL.toByte(),
-		1,
-		(now and 0xFF).toByte(), // Byte 6: Server time, ms (LSB)
-		((now ushr 8) and 0xFF).toByte(), // Byte 7
-		((now ushr 16) and 0xFF).toByte(), // Byte 8
-		((now ushr 24) and 0xFF).toByte(), // Byte 9
-		((now ushr 32) and 0xFF).toByte(), // Byte 10
-		((now ushr 40) and 0xFF).toByte(), // Byte 11
-		((now ushr 48) and 0xFF).toByte(), // Byte 12
-		((now ushr 56) and 0xFF).toByte(), // Byte 13 (MSB)
-	)
-}
-
-fun encodeTrackerHello(trackerId: Int): ByteArray {
+fun encodeHelloDongle(sendAll: Boolean = true): ByteArray {
 	val now = System.currentTimeMillis()
 	return frame(
 		0, // Byte 0: Seq
-		HIDPacketIdV3.TRACKER_HELLO.id.toByte(), // Byte 1: 50
+		HIDPacketIdV3.HELLO_DONGLE.id.toByte(), // Byte 1: 204
+		HID_PROTOCOL_V3.toByte(), // Byte 2: Protocol Version
+		SERVER_TYPE_OFFICIAL.toByte(), // Byte 3: Server Type
+		if (sendAll) 1 else 0, // Byte 4: Flags
+		(now and 0xFF).toByte(), // Byte 5: Server time, ms (LSB)
+		((now ushr 8) and 0xFF).toByte(), // Byte 6
+		((now ushr 16) and 0xFF).toByte(), // Byte 7
+		((now ushr 24) and 0xFF).toByte(), // Byte 8
+		((now ushr 32) and 0xFF).toByte(), // Byte 9
+		((now ushr 40) and 0xFF).toByte(), // Byte 10
+		((now ushr 48) and 0xFF).toByte(), // Byte 11
+		((now ushr 56) and 0xFF).toByte(), // Byte 12 (MSB)
+	)
+}
+
+fun encodeHelloTracker(trackerId: Int): ByteArray {
+	val now = System.currentTimeMillis()
+	return frame(
+		0, // Byte 0: Seq
+		HIDPacketIdV3.HELLO_TRACKER.id.toByte(), // Byte 1: 50
 		trackerId.toByte(), // Byte 2: Tracker ID
 		HID_PROTOCOL_V3.toByte(), // Byte 3: Protocol Version
 		SERVER_TYPE_OFFICIAL.toByte(), // Byte 4: Server Type

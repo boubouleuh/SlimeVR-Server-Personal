@@ -22,7 +22,6 @@ class HIDDeviceInfoV3Behaviour : HIDReceiverBehaviour {
 					)
 				},
 			)
-			ensureHidTracker(receiver, packet.hidId, deviceId)
 		}.launchIn(receiver.context.scope)
 	}
 }

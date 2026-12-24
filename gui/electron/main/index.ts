@@ -396,7 +396,7 @@ function createWindow() {
     mainWindow = null;
   });
 
-  handleIpc('window-actions', (e, action) => {
+  handleIpc(IPC_CHANNELS.WINDOW_ACTIONS, (e, action) => {
     if (mainWindow === null) return;
     switch (action) {
       case 'close':
@@ -415,8 +415,8 @@ function createWindow() {
     }
   });
 
-  handleIpc('open-dialog', (e, options) => dialog.showOpenDialog(options));
-  handleIpc('save-dialog', (e, options) => dialog.showSaveDialog(options));
+  handleIpc(IPC_CHANNELS.OPEN_DIALOG, (e, options) => dialog.showOpenDialog(options));
+  handleIpc(IPC_CHANNELS.SAVE_DIALOG, (e, options) => dialog.showSaveDialog(options));
 
   const icon = nativeImage.createFromPath(
     getPlatform() === 'macos' ? appleTrayIcon : trayIcon
@@ -518,7 +518,7 @@ const spawnServer = async () => {
     captureJavaNotFound();
     dialog.showErrorBox(
       'SlimeVR',
-      'Unable to find a compatible Java version, Make sure to use the latest SlimeVR installer. Or install java 25 or higher'
+      'Unable to find a compatible Java version. Make sure to use the latest SlimeVR installer, or install Java 25 or higher'
     );
     app.quit();
     return;
@@ -529,7 +529,6 @@ const spawnServer = async () => {
 
   const serverArgs = ['-Xmx128M', '-jar', serverJar];
   if (options.steam) serverArgs.push('--steam');
-  if (options.install) serverArgs.push('--install');
   if (options.noUdev) serverArgs.push('--no-udev');
 
   serverArgs.push('run');

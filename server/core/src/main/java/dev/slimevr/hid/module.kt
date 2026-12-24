@@ -27,18 +27,29 @@ import dev.slimevr.hid.behaviours.v3.HIDTrackerListBehaviour
 import dev.slimevr.logging.AppLogger
 import dev.slimevr.tracker.Tracker
 import dev.slimevr.tracker.TrackerActions
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.channels.BufferOverflow
 import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 import solarxr_protocol.data_feed.dongle_data.DongleStatus
 import solarxr_protocol.datatypes.TrackerStatus
+import java.util.concurrent.ConcurrentHashMap
+import kotlin.reflect.KClass
+import kotlin.time.Duration.Companion.milliseconds
 
-data class HIDTrackerRecord(
+val HID_COMMAND_RETRY_INTERVAL = 500.milliseconds
+const val HID_COMMAND_MAX_ATTEMPTS = 10
+
+data class HIDTrackerDeviceRecord(
 	val hidId: Int,
 	val address: String,
 	val deviceId: Int,
-	val trackerId: Int?,
-	val sensorCount: Int = 1,
+	/** Map sensorId with trackerId */
+	val trackerSensors: Map<Int, Int>,
 )
 
 data class HIDReceiverState(
@@ -58,12 +69,12 @@ data class HIDReceiverState(
 	val hardwareAddress: String?,
 	val boardType: String?,
 
-	val trackers: Map<Int, HIDTrackerRecord>,
+	val devices: Map<Int, HIDTrackerDeviceRecord>,
 )
 
 sealed interface HIDReceiverActions {
 	data class DeviceRegistered(val hidId: Int, val address: String, val deviceId: Int, val sensorCount: Int = 1) : HIDReceiverActions
-	data class TrackerRegistered(val hidId: Int, val trackerId: Int) : HIDReceiverActions
+	data class TrackerRegistered(val hidId: Int, val sensorId: Int, val trackerId: Int) : HIDReceiverActions
 	data class DeviceUnregistered(val address: String) : HIDReceiverActions
 	data class SetStatus(val status: DongleStatus) : HIDReceiverActions
 	data class SetProtocolVersion(val version: Int) : HIDReceiverActions
@@ -108,6 +119,8 @@ class HIDReceiver(
 	/** Commands for the dongle. Only the open connection's writer drains it */
 	val commands = Channel<ByteArray>(capacity = 64, onBufferOverflow = BufferOverflow.DROP_OLDEST)
 
+	private val retries = ConcurrentHashMap<Any, Job>()
+
 	fun startObserving() = context.observeAll(this)
 
 	/**
@@ -132,12 +145,13 @@ class HIDReceiver(
 	fun onDisconnected() {
 		// queued commands were meant for this connection, so we drain it on disconnect
 		while (commands.tryReceive().isSuccess) Unit
+		retries.values.forEach { it.cancel() }
 		context.behaviours.snapshot().forEach {
 			(it as? HIDReceiverBehaviour)?.onDisconnect()
 		}
 
-		for (record in context.state.value.trackers.values) {
-			record.trackerId?.let { id -> appContext.server.getTracker(id) }?.context?.dispatch(TrackerActions.SetStatus(TrackerStatus.DISCONNECTED))
+		for (record in context.state.value.devices.values) {
+			record.trackerSensors.values.forEach { trackerId -> appContext.server.getTracker(trackerId)?.context?.dispatch(TrackerActions.SetStatus(TrackerStatus.DISCONNECTED)) }
 			val device = appContext.server.getDevice(record.deviceId) ?: continue
 			device.context.dispatch(
 				DeviceActions.Update { copy(status = TrackerStatus.DISCONNECTED) },
@@ -149,18 +163,64 @@ class HIDReceiver(
 	}
 
 	fun getDevice(hidId: Int): Device? {
-		val record = context.state.value.trackers[hidId] ?: return null
+		val record = context.state.value.devices[hidId] ?: return null
 		return appContext.server.getDevice(record.deviceId)
 	}
 
-	fun getTracker(hidId: Int): Tracker? {
-		val record = context.state.value.trackers[hidId] ?: return null
-		val trackerId = record.trackerId ?: return null
+	fun getTracker(hidId: Int, sensorId: Int): Tracker? {
+		val record = context.state.value.devices[hidId] ?: return null
+		val trackerId = record.trackerSensors[sensorId] ?: return null
 		return appContext.server.getTracker(trackerId)
+	}
+
+	fun getTrackers(hidId: Int): List<Tracker> {
+		val record = context.state.value.devices[hidId] ?: return emptyList()
+		return record.trackerSensors.values.mapNotNull { appContext.server.getTracker(it) }
 	}
 
 	fun sendCommand(packet: ByteArray) {
 		commands.trySend(packet)
+	}
+
+	/**
+	 * Resends [encode] every [HID_COMMAND_RETRY_INTERVAL] until a [confirmation] packet matching
+	 * [isConfirmed] arrives, up to [HID_COMMAND_MAX_ATTEMPTS] times. A retry started with the same
+	 * [key] replaces the running one. Cancelled on disconnect.
+	 */
+	fun <P : HIDPacket> sendCommandUntil(
+		key: Any,
+		confirmation: KClass<P>,
+		encode: () -> ByteArray,
+		isConfirmed: (P) -> Boolean,
+	) {
+		val job = context.scope.launch(start = CoroutineStart.LAZY) {
+			val confirmed = CompletableDeferred<Unit>()
+
+			val subscription = packetEvents.subscribe(confirmation, this) {
+				if (isConfirmed(it)) {
+					confirmed.complete(Unit)
+				}
+			}
+
+			try {
+				repeat(HID_COMMAND_MAX_ATTEMPTS) {
+					sendCommand(encode())
+					val success = withTimeoutOrNull(HID_COMMAND_RETRY_INTERVAL) { confirmed.await() }
+					if (success != null) return@launch
+				}
+				AppLogger.hid.warn("HID command $key not confirmed after $HID_COMMAND_MAX_ATTEMPTS attempts on ${context.state.value.serialNumber}")
+			} finally {
+				subscription.dispose()
+			}
+		}
+		retries.put(key, job)?.cancel()
+		job.invokeOnCompletion { retries.remove(key, job) }
+		job.start()
+	}
+
+	/** Stops the [sendCommandUntil] retry running under [key], if any. */
+	fun cancelCommand(key: Any) {
+		retries.remove(key)?.cancel()
 	}
 
 	companion object {
@@ -185,7 +245,7 @@ class HIDReceiver(
 					isDirect = isDirect,
 					status = DongleStatus.DISCONNECTED,
 					protocolVersion = null,
-					trackers = emptyMap(),
+					devices = emptyMap(),
 					displayName = "Dongle #$serialNumber",
 					customName = savedConfig?.customName,
 					hardwareRevision = null,

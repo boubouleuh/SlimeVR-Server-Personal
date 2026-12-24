@@ -20,13 +20,13 @@ const val HID_TIME_UNKNOWN: Long = 0xFFFFFFFFL
  * that are listed here just so the walker can step over them.
  */
 enum class HIDPacketIdV3(val id: Int, val length: Int, val decode: ((ByteArray, Int) -> HIDPacket?)?) {
-	LEGACY_ROTATION(1, 16, { d, i -> HIDRotationLegacy.decode(d, i) }),
-	LEGACY_ROTATION_BATTERY(2, 16, { d, i -> HIDRotationBatteryLegacy.decode(d, i) }),
-	LEGACY_STATUS(3, 16, { d, i -> HIDStatusLegacy.decode(d, i) }),
-	LEGACY_ROTATION_MAG(4, 16, { d, i -> HIDRotationMagLegacy.decode(d, i) }),
-	LEGACY_RUNTIME(5, 16, { d, i -> HIDRuntimeLegacy.decode(d, i) }),
-	LEGACY_DATA(6, 16, { d, i -> HIDDataLegacy.decode(d, i) }),
-	LEGACY_ROTATION_BUTTON(7, 16, { d, i -> HIDRotationButtonLegacy.decode(d, i) }),
+	LEGACY_ROTATION(1, 17, { d, i -> HIDRotationLegacy.decode(d, i + 1, seq = readU8(d, i)) }),
+	LEGACY_ROTATION_BATTERY(2, 17, { d, i -> HIDRotationBatteryLegacy.decode(d, i + 1, seq = readU8(d, i)) }),
+	LEGACY_STATUS(3, 17, { d, i -> HIDStatusLegacy.decode(d, i + 1, seq = readU8(d, i)) }),
+	LEGACY_ROTATION_MAG(4, 17, { d, i -> HIDRotationMagLegacy.decode(d, i + 1, seq = readU8(d, i)) }),
+	LEGACY_RUNTIME(5, 17, { d, i -> HIDRuntimeLegacy.decode(d, i + 1, seq = readU8(d, i)) }),
+	LEGACY_DATA(6, 17, { d, i -> HIDDataLegacy.decode(d, i + 1, seq = readU8(d, i)) }),
+	LEGACY_ROTATION_BUTTON(7, 17, { d, i -> HIDRotationButtonLegacy.decode(d, i + 1, seq = readU8(d, i)) }),
 	RSSI(8, 4, { d, i -> HIDRssi.decode(d, i) }),
 	ROTATION(9, 11, { d, i -> HIDRotationV3.decode(d, i, sensor = false) }),
 	ACCELERATION(10, 9, { d, i -> HIDAccelerationV3.decode(d, i, sensor = false) }),
@@ -41,9 +41,9 @@ enum class HIDPacketIdV3(val id: Int, val length: Int, val decode: ((ByteArray, 
 	TIMEOUT(19, 12, { d, i -> HIDTimeout.decode(d, i) }),
 	BUTTON(20, 5, { d, i -> HIDButton.decode(d, i) }),
 	CONFIG_TRACKER(21, 13, null), // TBD
-	TRACKER_HELLO(50, 5, null),
-	SERVER_HELLO(204, 5, null),
-	DONGLE_INFO(205, -1, { d, i -> HIDDongleInfo.decode(d, i) }), // length is data[i + 3] + 4
+	HELLO_TRACKER(50, 5, null),
+	HELLO_DONGLE(204, 5, null),
+	DONGLE_INFO(205, 64, { d, i -> HIDDongleInfo.decode(d, i) }), // length is data[i + 3] + 4
 	CLEAR_PAIRING(206, 3, null),
 	SEND_TRACKERS_LIST(207, 2, null),
 	TRACKERS_LIST(208, 13, { d, i -> HIDTrackerListEntry.decode(d, i) }),
@@ -57,11 +57,12 @@ enum class HIDPacketIdV3(val id: Int, val length: Int, val decode: ((ByteArray, 
 }
 
 sealed interface HIDDongleInfo : HIDSeqPacket {
-	data class BasicInfo(
+	data class BasicDongleInfo(
 		override val seq: Int,
 		val hwid: String,
 		val hardwareType: Int,
 		val hardwareRevision: Int,
+		val protocolVersion: Int,
 	) : HIDDongleInfo
 
 	data class Model(override val seq: Int, val value: String) : HIDDongleInfo
@@ -75,7 +76,7 @@ sealed interface HIDDongleInfo : HIDSeqPacket {
 			val seq = readU8(data, i)
 			val payload = data.copyOfRange(i + 4, i + 4 + readU8(data, i + 3))
 			return when (readU8(data, i + 2)) {
-				1 -> if (payload.size >= 12) BasicInfo(seq, decodeHwid(payload, 0), readU8(payload, 10), readU8(payload, 11)) else null
+				1 -> if (payload.size >= 13) BasicDongleInfo(seq, decodeHwid(payload, 0), readU8(payload, 10), readU8(payload, 11), readU8(payload, 12)) else null
 				2 -> Model(seq, payload.decodeToString())
 				3 -> Manufacturer(seq, payload.decodeToString())
 				4 -> FirmwareVersion(seq, payload.decodeToString())
@@ -87,13 +88,23 @@ sealed interface HIDDongleInfo : HIDSeqPacket {
 	}
 }
 
+enum class HIDTrackerListStatus(val value: UByte) {
+	DISCONNECTED(0u),
+	CONNECTED(1u),
+	;
+
+	companion object {
+		fun fromValue(value: UByte): HIDTrackerListStatus? = HIDTrackerListStatus.entries.firstOrNull { it.value == value }
+	}
+}
+
 data class HIDTrackerListEntry(
 	override val seq: Int,
 	override val hidId: Int,
 	val hwid: String,
 	val sensorCount: Int,
 	/** Firmware status byte; the enum it maps to is not defined by the proposal yet. */
-	val stateRaw: Int,
+	val status: HIDTrackerListStatus,
 ) : HIDTrackerPacket,
 	HIDSeqPacket {
 	companion object {
@@ -102,7 +113,7 @@ data class HIDTrackerListEntry(
 			hidId = readU8(data, i + 2),
 			hwid = decodeHwid(data, i + 3),
 			sensorCount = readU8(data, i + 11),
-			stateRaw = readU8(data, i + 12),
+			status = HIDTrackerListStatus.fromValue(readU8(data, i + 12).toUByte()) ?: HIDTrackerListStatus.DISCONNECTED,
 		)
 	}
 }
@@ -309,13 +320,6 @@ private fun asciiString(data: ByteArray, offset: Int, maxLength: Int): String {
 	return String(data, offset, end - offset, Charsets.US_ASCII)
 }
 
-/** Length of the v3 packet starting at [offset], or -1 if it cannot be determined / does not fit. */
-private fun v3PacketLength(type: HIDPacketIdV3, data: ByteArray, offset: Int, end: Int): Int {
-	if (type != HIDPacketIdV3.DONGLE_INFO) return type.length
-	if (offset + 4 > end) return -1
-	return readU8(data, offset + 3) + 4
-}
-
 /**
  * Protocol v3: a single HID report carrying a bundle of variable-length packets. Reads the
  * 2-byte `seq`/`id` header, sizes the packet by id, decodes it, and advances. Stops at the end
@@ -329,7 +333,7 @@ fun parseHIDBundleV3(data: ByteArray, length: Int = data.size): List<HIDPacket> 
 		val id = readU8(data, i + 1)
 		if (id == 0 || id == 255) break
 		val type = HIDPacketIdV3.fromId(id) ?: break
-		val packetLength = v3PacketLength(type, data, i, end)
+		val packetLength = type.length
 		if (packetLength < 2 || i + packetLength > end) break
 		type.decode?.invoke(data, i)?.let { packets.add(it) }
 		i += packetLength
