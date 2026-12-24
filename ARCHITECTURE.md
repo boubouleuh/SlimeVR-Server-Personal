@@ -17,9 +17,9 @@ règles propres à ce fork. Toute modification doit les respecter.
 
 Ordre des processeurs d'entrée, défini dans `skeleton/module.kt` :
 
-`Filtering → HeadRoot → HeadPositionFallback → Fallback → Spine → DirectLink → Arms → Neck → …`
+`Filtering → HeadRoot → HeadPositionFallback → Fallback → Spine → Neck → DirectLink → Arms → Fingers → Toes → Constraint`
 
-(La liste exacte est dans le code ; l'ordre n'est pas interchangeable.)
+(L'ordre n'est pas interchangeable.)
 
 - Seuls deux processeurs corrigent la position racine : `HeadRoot` annule l'arc que le
   casque décrit autour du cou, `Neck` annule le déplacement dû à la flexion estimée du
