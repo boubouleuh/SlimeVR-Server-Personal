@@ -739,14 +739,8 @@ onboarding-automatic_proportions-recording-description-p1 = Effectuez les mouvem
 # Each line of text is a different list item
 onboarding-automatic_proportions-recording-steps =
     Debout, bien droit, faites tourner votre tête en cercle.
-    Inclinez le dos vers l'avant et accroupissez-vous. Accroupi, regardez vers la gauche, puis vers la droite.
-    Tournez le haut de votre corps vers la gauche (dans le sens inverse des aiguilles d'une montre), puis penchez-vous vers le sol.
-    Tournez le haut de votre corps vers la droite (dans le sens des aiguilles d'une montre), puis penchez-vous vers le sol.
-    Faites rouler vos hanches dans un mouvement circulaire comme si vous utilisiez un cerceau.
-    S'il reste du temps à l'enregistrement, répétez les étapes jusqu'à la fin de ce dernier.
-onboarding-automatic_proportions-recording-steps-upright =
-    Debout, bien droit, faites tourner votre tête en cercle.
-    Accroupissez-vous puis relevez-vous plusieurs fois, le plus bas possible, en gardant le dos droit et les pieds à plat au sol. Si les squats sont difficiles, asseyez-vous sur une chaise puis relevez-vous à la place, en gardant les pieds à plat au sol et le dos droit.
+    Accroupissez-vous puis relevez-vous plusieurs fois, le plus bas possible, en gardant le dos droit et les pieds à plat au sol.
+    Asseyez-vous sur une chaise puis relevez-vous plusieurs fois, en gardant les pieds à plat au sol et le dos droit.
     Déplacez votre poids d'une jambe à l'autre plusieurs fois en gardant les deux pieds à plat au sol.
     Penchez tout le haut de votre corps vers la gauche puis vers la droite, en gardant le dos droit pour que la poitrine et le bassin bougent ensemble.
     S'il reste du temps à l'enregistrement, répétez ces étapes jusqu'à la fin.
@@ -767,7 +761,7 @@ onboarding-automatic_proportions-done-title = Calibration terminée
 onboarding-automatic_proportions-done-description = La calibration de vos proportions est terminée !
 onboarding-automatic_proportions-error_modal-v2 =
     <b>Avertissement:</b> Il y a eu une erreur lors de l'estimation des proportions !
-    Il s'agit probablement d'un problème avec la calibration de l'alignement. Assurez-vous que votre capture des mouvements fonctionne correctement avant de réessayer.
+    Vérifiez que les trackers des deux cuisses et des deux tibias fonctionnent, que vous vous êtes accroupi ou assis les pieds à plat, et que la calibration de l'alignement est correcte.
      Veuillez <docs>consulter la documentation</docs> ou rejoindre notre <discord>Discord</discord> pour obtenir de l'aide ^_^
 onboarding-automatic_proportions-error_modal-confirm = Compris !
 onboarding-automatic_proportions-smol_warning =

@@ -1507,14 +1507,8 @@ onboarding-automatic_proportions-recording-description-p1 = Make the moves shown
 # Each line of text is a different list item
 onboarding-automatic_proportions-recording-steps =
     Standing up straight, roll your head in a circle.
-    Bend your back forward and squat. While squatting, look to your left, then to your right.
-    Twist your upper body to the left (counter-clockwise), then reach down toward the ground.
-    Twist your upper body to the right (clockwise), then reach down toward the ground.
-    Roll your hips in a circular motion as if you're using a hula hoop.
-    If there is time left on the recording, you can repeat these steps until it's finished.
-onboarding-automatic_proportions-recording-steps-upright =
-    Standing up straight, roll your head in a circle.
-    Squat down and up several times, going as deep as you can with your back straight and your feet flat on the floor. If squats are hard, sit down on a chair and stand back up instead, keeping your feet flat on the floor and your back straight.
+    Squat down and up several times, as deep as you can, with your back straight and your feet flat on the floor.
+    Sit down on a chair and stand back up a few times, keeping your feet flat on the floor and your back straight.
     Shift your weight from one leg to the other a few times, keeping both feet flat on the floor.
     Lean your whole upper body to the left and right, keeping your back straight so your chest and pelvis move together.
     If there is time left on the recording, you can repeat these steps until it's finished.
@@ -1536,7 +1530,7 @@ onboarding-automatic_proportions-done-title = Body measured and saved.
 onboarding-automatic_proportions-done-description = Your body proportions' calibration is complete!
 onboarding-automatic_proportions-error_modal-v2 =
     <b>Warning:</b> There was an error while estimating proportions!
-    This is likely a mounting calibration issue. Make sure your tracking works properly before trying again.
+    Check that both thigh and both shin trackers are tracking, that you squatted or sat down with your feet flat, and that your mounting calibration is correct.
     Please <docs>check the docs</docs> or join our <discord>Discord</discord> for help ^_^
 onboarding-automatic_proportions-error_modal-confirm = Understood!
 
