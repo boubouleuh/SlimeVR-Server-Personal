@@ -1507,7 +1507,7 @@ onboarding-automatic_proportions-recording-description-p1 = Make the moves shown
 # Each line of text is a different list item
 onboarding-automatic_proportions-recording-steps =
     Standing up straight, roll your head in a circle.
-    Without moving your feet, squat halfway down and back up several times with your back straight, holding your arms forward for balance. If squatting is hard, sit down on a chair behind you and stand back up instead.
+    Sit down on a chair behind you without moving your feet, stay seated a few seconds with your back straight and your feet flat, then stand back up. Do this several times.
     Shift your weight from one leg to the other a few times, keeping both feet flat on the floor.
     Lean your whole upper body to the left and right, keeping your back straight so your chest and pelvis move together.
     If there is time left on the recording, you can repeat these steps until it's finished.
@@ -1529,7 +1529,7 @@ onboarding-automatic_proportions-done-title = Body measured and saved.
 onboarding-automatic_proportions-done-description = Your body proportions' calibration is complete!
 onboarding-automatic_proportions-error_modal-v2 =
     <b>Warning:</b> There was an error while estimating proportions!
-    Check that both thigh and both shin trackers are tracking, that you squatted or sat down with your feet flat, and that your mounting calibration is correct.
+    Check that both thigh and both shin trackers are tracking, that you sat down with your feet flat, and that your mounting calibration is correct.
     Please <docs>check the docs</docs> or join our <discord>Discord</discord> for help ^_^
 onboarding-automatic_proportions-error_modal-confirm = Understood!
 

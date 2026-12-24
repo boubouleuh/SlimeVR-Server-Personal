@@ -173,8 +173,8 @@ object AutoBone {
 
 		require(rows.any { it.kind == RowKind.FOOT }) { "Recording has no usable head position or planted foot contact." }
 		check(flexedPoses >= MIN_FLEXED_POSES) {
-			"Recording has no squat or sitting pose with a flat foot, so leg lengths cannot be measured. " +
-				"Squat or sit down a few times during the recording."
+			"Recording has no sitting pose with a flat foot, so leg lengths cannot be measured. " +
+				"Sit down on a chair a few times during the recording."
 		}
 
 		var x = DoubleArray(builder.size) { if (it < m) params[it].center else floorStart.toDouble() }

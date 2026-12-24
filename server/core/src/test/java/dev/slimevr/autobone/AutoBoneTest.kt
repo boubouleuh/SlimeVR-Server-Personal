@@ -275,14 +275,14 @@ class AutoBoneTest {
 	}
 
 	@Test
-	fun `a recording without any squat is refused instead of returning the prior`() = runTest {
+	fun `a recording without sitting is refused instead of returning the prior`() = runTest {
 		val prior = defaultLengths()
 		val straight = (0 until 50).map { plantedFrame(identityPose(), prior) }
 
 		val error = assertFailsWith<IllegalStateException> {
 			AutoBone.process(straight, currentLengths = prior, prior = prior)
 		}
-		assertTrue("squat" in error.message.orEmpty(), error.message)
+		assertTrue("sitting pose" in error.message.orEmpty(), error.message)
 	}
 
 	@Test

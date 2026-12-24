@@ -739,7 +739,7 @@ onboarding-automatic_proportions-recording-description-p1 = Effectuez les mouvem
 # Each line of text is a different list item
 onboarding-automatic_proportions-recording-steps =
     Debout, bien droit, faites tourner votre tête en cercle.
-    Sans bouger les pieds, descendez à mi-hauteur en squat puis remontez, plusieurs fois, le dos droit et les bras tendus devant vous pour l'équilibre. Si le squat est difficile, asseyez-vous plutôt sur une chaise placée derrière vous, puis relevez-vous.
+    Sans bouger les pieds, asseyez-vous sur une chaise placée derrière vous, restez assis quelques secondes le dos droit et les pieds à plat, puis relevez-vous. Recommencez plusieurs fois.
     Déplacez votre poids d'une jambe à l'autre plusieurs fois en gardant les deux pieds à plat au sol.
     Penchez tout le haut de votre corps vers la gauche puis vers la droite, en gardant le dos droit pour que la poitrine et le bassin bougent ensemble.
     S'il reste du temps à l'enregistrement, répétez ces étapes jusqu'à la fin.
@@ -760,7 +760,7 @@ onboarding-automatic_proportions-done-title = Calibration terminée
 onboarding-automatic_proportions-done-description = La calibration de vos proportions est terminée !
 onboarding-automatic_proportions-error_modal-v2 =
     <b>Avertissement:</b> Il y a eu une erreur lors de l'estimation des proportions !
-    Vérifiez que les trackers des deux cuisses et des deux tibias fonctionnent, que vous vous êtes accroupi ou assis les pieds à plat, et que la calibration de l'alignement est correcte.
+    Vérifiez que les trackers des deux cuisses et des deux tibias fonctionnent, que vous vous êtes assis les pieds à plat, et que la calibration de l'alignement est correcte.
      Veuillez <docs>consulter la documentation</docs> ou rejoindre notre <discord>Discord</discord> pour obtenir de l'aide ^_^
 onboarding-automatic_proportions-error_modal-confirm = Compris !
 onboarding-automatic_proportions-smol_warning =
