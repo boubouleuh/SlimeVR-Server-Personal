@@ -21,8 +21,9 @@ Ordre des processeurs d'entrée, défini dans `skeleton/module.kt` :
 
 (La liste exacte est dans le code ; l'ordre n'est pas interchangeable.)
 
-- La position racine (`HEAD.position`) n'est corrigée que pour annuler l'arc de la tête
-  autour du cou. Toute nouvelle correction de la racine doit être documentée ici.
+- Seuls deux processeurs corrigent la position racine : `HeadRoot` annule l'arc que le
+  casque décrit autour du cou, `Neck` annule le déplacement dû à la flexion estimée du
+  cou. Toute nouvelle correction de la racine doit être documentée ici.
 - AutoBone enregistre la racine **avant** toute correction qui dépend des proportions.
 
 ## 3. Mesuré contre imputé
