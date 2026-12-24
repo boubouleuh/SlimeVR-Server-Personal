@@ -12,33 +12,39 @@ Règles à respecter : [`ARCHITECTURE.md`](ARCHITECTURE.md). Branche de travail 
 - Stay Aligned, ZUPT et « pied d'appui collant » remis au comportement upstream.
 - Traces désactivées par défaut.
 
-## Résultats sur les 16 enregistrements des 21–24/12
+## Résultats sur les 17 enregistrements des 21–24/12
 
-Refusés : 7 pour le tracker `RIGHT_UPPER_LEG` perdu, 1 sans squat ni assise. Sur les 8
-autres, avec la correction du dos qui s'arrondit (la tête descend en plus, en
-proportion de la flexion de hanche) :
+Refusés : 7 pour le tracker `RIGHT_UPPER_LEG` perdu, 1 sans squat ni assise. Sur les 9
+autres (moyenne ± écart-type, en cm) :
 
-| | Torse | Cuisse | Tibia (genou → sol) |
-|---|---|---|---|
-| Moyenne (m) | 0,718 | 0,430 | 0,518 |
-| Écart-type (cm) | 0,8 | 2,0 | 1,4 |
+| | Torse | Cuisse | Tibia (genou → sol) | Dernier essai (24/12 15:21), cuisse/tibia |
+|---|---|---|---|---|
+| Avant | 72,1 ± 0,9 | 42,4 ± 2,4 | 52,1 ± 1,6 | 38,3 / 54,7 |
+| Après | 72,4 ± 0,9 | 44,8 ± 0,8 | 49,4 ± 1,1 | 43,6 / 50,3 |
 
-Sans la correction, l'écart-type était de 1,0 / 3,4 / 2,6 cm et l'erreur des pieds plus
-haute sur les 8 enregistrements.
+Ce qui a changé :
 
-**Limites.** Le partage cuisse/tibia dépend encore du modèle : le calibrage du 24/12
-15:08 donne 39/54, les autres environ 44/51. Une mesure au mètre permettrait de
-vérifier. La répartition interne du torse, la largeur de hanches, le cou et les bras
-(sans tracker d'avant-bras) sont peu ou pas observables. Sur des données sans dos
-arrondi, l'inconnue supplémentaire coûte environ 1,5 cm de précision (deux tolérances
-de test élargies).
+- La différence de hauteur entre les deux pieds était crue à 1,4 cm près, alors que
+  quelques degrés d'écart entre les trackers des deux cuisses la faussent de plusieurs
+  centimètres. Sa tolérance est de 2 cm et chaque tracker a une inclinaison inconnue (± 4°).
+- Un pied planté ne doit pas glisser non plus à l'horizontale (`Stance`) : en s'asseyant, le
+  bassin recule d'environ une cuisse. Les longueurs du torse n'en sont pas déduites.
+- Validation croisée (longueurs d'un enregistrement, erreur des poses fléchies des autres) :
+  2,27 cm avec les valeurs de départ, 2,23 avant, 2,05 après.
+
+**Limites.** Le résultat suit encore les valeurs de départ : les décaler de 4 cm déplace la
+cuisse de 1,4 à 3,5 cm selon l'enregistrement (2,4 en moyenne, contre 2,9 avant). Une
+partie de la régularité vient donc d'elles. Un ajustement commun aux 9 enregistrements
+donne environ 46,5 / 50,4. Une mesure au mètre permettrait de vérifier. La répartition
+interne du torse, la largeur de hanches, le cou et les bras (sans tracker d'avant-bras)
+sont peu ou pas observables.
 
 ## Reste à faire
 
 - [ ] Essai réel : refaire la calibration de taille, puis trois AutoBone de suite.
 - [ ] Donner ses mesures (sol → genou, genou → hanche) pour valider le partage.
-- [ ] Piste pour réduire la dépendance aux valeurs de départ : contacts 3D (pied
-      immobile en X/Z). Non essayée dans le code Kotlin.
+- [ ] Piste : ajuster ensemble les derniers enregistrements plutôt qu'un seul (hors ligne, la
+      cuisse ne varie alors que de ± 0,3 cm et ne dépend presque plus des valeurs de départ).
 - [ ] Afficher la raison d'un refus dans la GUI (demande un champ dans le protocole ;
       pour l'instant elle n'est que dans les logs).
 

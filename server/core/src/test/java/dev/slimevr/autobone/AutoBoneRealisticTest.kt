@@ -208,9 +208,17 @@ internal fun truePose(
 	world[BodyPart.LEFT_SHOULDER] = arm.shoulderL
 	world[BodyPart.RIGHT_SHOULDER] = arm.shoulderR
 
+	// The feet stay where they are and the head moves over them, as on a real floor
+	val body = AutoBone.chainSkeleton(probeFrame(world, Vector3(0f, headY, 0f)), lengths)
+	val planted = listOfNotNull(
+		body.getValue(BodyPart.LEFT_LOWER_LEG).tailPosition.takeIf { !liftedL },
+		body.getValue(BodyPart.RIGHT_LOWER_LEG).tailPosition.takeIf { !liftedR },
+	)
+	val feet = if (planted.isEmpty()) Vector3.ZERO else planted.reduce { a, b -> a + b } * (1f / planted.size)
+
 	return TruePose(
 		world = world,
-		headPosition = Vector3(0f, headY, 0f),
+		headPosition = Vector3(-feet.x, headY, -feet.z),
 		headRotation = headRotation,
 		liftedL = liftedL,
 		liftedR = liftedR,
@@ -719,6 +727,29 @@ class AutoBoneRealisticTest {
 		val result = AutoBone.process(frames, currentLengths = prior, prior = prior)
 
 		assertEquals(prior.getValue(SkeletonBone.HIPS_WIDTH), result.lengths.getValue(SkeletonBone.HIPS_WIDTH), 0.012f, "HIPS_WIDTH")
+	}
+
+	@Test
+	fun `a thigh tracker tilted on one side does not pull the thigh away`() = runTest {
+		val settings = buildTestSettings(backgroundScope)
+		val prior = realisticDefaultLengths()
+		val truth = heightMatched(prior, mapOf(SkeletonBone.UPPER_LEG to 1.06f))
+		val expected = truth.getValue(SkeletonBone.UPPER_LEG)
+		for (tilt in listOf(-4f, 4f)) {
+			val frames = RealisticRecording(settings, truth, prior).recording(1500).map { frame ->
+				val bones: BodyPartMap<RecordedBone> = bodyPartMap()
+				for ((part, rec) in frame.bones) {
+					bones[part] = if (part == BodyPart.LEFT_UPPER_LEG) rec.copy(rotation = rec.rotation * spinX(tilt)) else rec
+				}
+				AutoBoneFrame(frame.floorLevel, frame.skeletonHeight, bones)
+			}
+
+			val result = AutoBone.process(frames, currentLengths = prior, prior = prior)
+
+			val thigh = result.lengths.getValue(SkeletonBone.UPPER_LEG)
+			assertTrue(abs(thigh - expected) < 0.015f, "tilt $tilt: UPPER_LEG $thigh, truth $expected, prior ${prior.getValue(SkeletonBone.UPPER_LEG)}")
+			assertTrue(requireNotNull(result.diagnostics).stanceRows > 0, "the planted feet must be used")
+		}
 	}
 
 	@Test

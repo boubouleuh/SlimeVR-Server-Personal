@@ -2,13 +2,17 @@ package dev.slimevr.autobone
 
 import dev.slimevr.skeleton.BONE_SPECS
 import dev.slimevr.skeleton.ComputedSkeleton
+import dev.slimevr.skeleton.bodyPartMap
 import dev.slimevr.skeleton.parentOf
+import io.github.axisangles.ktmath.Quaternion
 import io.github.axisangles.ktmath.Vector3
 import solarxr_protocol.datatypes.BodyPart
 import solarxr_protocol.rpc.SkeletonBone
 import kotlin.math.acos
+import kotlin.math.cos
 import kotlin.math.max
 import kotlin.math.min
+import kotlin.math.sin
 import kotlin.math.sqrt
 
 // The unknowns of the fit and the linear equations the recording gives about them.
@@ -24,6 +28,8 @@ internal val HEIGHT_CHAIN = listOf(
 	SkeletonBone.UPPER_LEG,
 	SkeletonBone.LOWER_LEG,
 )
+
+private val TORSO_CHAIN = HEIGHT_CHAIN - setOf(SkeletonBone.UPPER_LEG, SkeletonBone.LOWER_LEG)
 
 /** The body part whose rotation defines whether an adjustable bone's direction is measured. */
 private val BONE_ROTATION_PARTS = mapOf(
@@ -44,6 +50,13 @@ private val BONE_ROTATION_PARTS = mapOf(
 
 /** Standard deviation of a planted-ankle height, in meters. */
 private const val FLOOR_SIGMA = 0.01
+
+/**
+ * Standard deviation of the height difference between two planted ankles, in meters. Much larger
+ * than [FLOOR_SIGMA]: a few degrees of difference between the trackers of both thighs is worth
+ * centimeters when sitting, and trusting it more pulls the thigh length far off.
+ */
+private const val FOOT_DIFFERENCE_SIGMA = 0.02
 
 /** Standard deviation of a positional-tracker residual component, in meters. */
 private const val POSITION_SIGMA = 0.02
@@ -78,13 +91,42 @@ private const val MIN_PRIOR_SIGMA = 0.003
  */
 private const val ROUNDING_SIGMA = 0.02
 
+/**
+ * Standard deviation of how far a foot that stays planted seems to slide on the floor, in meters.
+ * Includes what the straight torso and the yaw of the trackers get wrong, not only the foot itself.
+ */
+private const val STANCE_SIGMA = 0.03
+
+/** Fewest distinct poses in a stance for its horizontal position to tell something. */
+private const val MIN_STANCE_POSES = 3
+
+/**
+ * How far a tracker may lean forward or back from its bone, in radians. The reset takes the pose of
+ * the user as perfectly straight, and straps shift on the body, so a few degrees are normal.
+ */
+private const val TRACKER_PITCH_SIGMA = 4.0 * Math.PI / 180.0
+
+/** Perturbation used to measure the effect of a tracker pitch error, in radians. */
+private const val PITCH_STEP = 0.01
+
+/** The bones that share a tracker pitch error. Untracked torso bones follow the tracked ones. */
+private val PITCH_GROUPS = listOf(
+	listOf(BodyPart.NECK, BodyPart.UPPER_CHEST, BodyPart.LOWER_CHEST),
+	listOf(BodyPart.UPPER_WAIST, BodyPart.LOWER_WAIST, BodyPart.HIP),
+	listOf(BodyPart.LEFT_UPPER_LEG),
+	listOf(BodyPart.RIGHT_UPPER_LEG),
+	listOf(BodyPart.LEFT_LOWER_LEG),
+	listOf(BodyPart.RIGHT_LOWER_LEG),
+)
+
 /** Perturbation used to measure the affine coefficients of the forward model. */
 private const val LINEAR_STEP = 1.0
 
 /**
  * A solved bone parameter: a bone length, or a shared scale factor for a group of tied bones.
  * Bone lengths are `weights[i] * value` (weights are 1 for a single bone, the prior lengths for a
- * group). The floor level and the back rounding are extra unknowns placed after the last parameter.
+ * group). The floor level, the back rounding and the tracker pitch errors are extra unknowns placed after
+ * the last parameter.
  */
 internal class Param(
 	val bones: List<SkeletonBone>,
@@ -194,8 +236,13 @@ internal class RowBuilder(
 	private val m = params.size
 	private val start = DoubleArray(m) { params[it].center }
 
-	/** Number of unknowns: every bone parameter, the floor level and the back rounding. */
-	val size = m + 2
+	private val torsoParams = params.indices.filter { params[it].bones.first() in TORSO_CHAIN }
+
+	/** Index of the first tracker pitch error. */
+	private val firstPitch = m + 2
+
+	/** Number of unknowns: bone parameters, floor level, back rounding and tracker pitch errors. */
+	val size = firstPitch + PITCH_GROUPS.size
 
 	/** Gaussian priors on every unknown, and the total height tied to the user height. */
 	fun priorRows(floorLevel: Float): List<Row> {
@@ -213,6 +260,12 @@ internal class RowBuilder(
 		rounding[m + 1] = 1.0
 		rows.add(Row(rounding, 0.0, ROUNDING_SIGMA, 1.0, RowKind.PRIOR))
 
+		for (k in firstPitch until size) {
+			val pitch = DoubleArray(size)
+			pitch[k] = 1.0
+			rows.add(Row(pitch, 0.0, TRACKER_PITCH_SIGMA, 1.0, RowKind.PRIOR))
+		}
+
 		val height = DoubleArray(size)
 		for (k in 0 until m) {
 			val param = params[k]
@@ -227,7 +280,7 @@ internal class RowBuilder(
 
 	/**
 	 * Planted feet against the floor, and the height difference between both ankles when both are
-	 * planted, which does not depend on the torso nor on the floor.
+	 * planted, which does not depend on the torso nor on the floor and tells the hip width.
 	 */
 	fun addFootRows(frame: AutoBoneFrame, rows: MutableList<Row>) {
 		val torso = effectiveTorso(frame, prior)
@@ -255,11 +308,43 @@ internal class RowBuilder(
 				Row(
 					DoubleArray(size) { left.coefficients[it] - right.coefficients[it] },
 					left.target - right.target,
-					FLOOR_SIGMA * sqrt(2.0),
+					FOOT_DIFFERENCE_SIGMA,
 					min(left.quality, right.quality),
 					RowKind.FOOT_DIFFERENCE,
 				),
 			)
+		}
+	}
+
+	/**
+	 * A foot that stays planted does not move horizontally either. While sitting down the hips go back
+	 * by about a thigh length, so this measures the thigh without relying on the floor level nor on
+	 * the prior. Where the foot is planted is unknown, so positions are relative to the stance's mean.
+	 *
+	 * The torso lengths are not adjusted from this: a leaning back curves, which moves the head much
+	 * more horizontally than vertically, and the torso would absorb that error.
+	 */
+	fun addStanceRows(stance: Stance, rows: MutableList<Row>) {
+		val models = stance.frames.mapNotNull { frame ->
+			effectiveTorso(frame, prior).takeIf { it.usable }?.let { linearize(it.frame) }
+		}
+		if (models.size < MIN_STANCE_POSES) return
+		for (component in intArrayOf(0, 2)) {
+			val positions = models.mapNotNull {
+				it.row(stance.ankle, component, tail = true, measured = 0f, STANCE_SIGMA, quality = 1.0, RowKind.STANCE)
+			}
+			if (positions.size < MIN_STANCE_POSES) continue
+			val mean = DoubleArray(size) { k -> positions.sumOf { it.coefficients[k] } / positions.size }
+			val meanTarget = positions.sumOf { it.target } / positions.size
+			for (row in positions) {
+				val relative = DoubleArray(size) { row.coefficients[it] - mean[it] }
+				var target = row.target - meanTarget
+				for (k in torsoParams) {
+					target -= relative[k] * start[k]
+					relative[k] = 0.0
+				}
+				rows.add(Row(relative, target, row.sigma, row.quality, RowKind.STANCE))
+			}
 		}
 	}
 
@@ -282,6 +367,7 @@ internal class RowBuilder(
 	private inner class LinearFrame(
 		private val base: ComputedSkeleton,
 		private val perturbed: Array<ComputedSkeleton>,
+		private val pitched: List<ComputedSkeleton>,
 	) {
 		/** Equation "predicted [component] of [part] = [measured]", or null if [part] is absent. */
 		fun row(
@@ -305,6 +391,9 @@ internal class RowBuilder(
 				coefficients[k] = ((perturbed[k].value() ?: return null) - baseValue) / LINEAR_STEP
 				target += coefficients[k] * start[k]
 			}
+			for (k in pitched.indices) {
+				coefficients[firstPitch + k] = ((pitched[k].value() ?: return null) - baseValue) / PITCH_STEP
+			}
 			return Row(coefficients, target, sigma, quality, kind)
 		}
 	}
@@ -317,8 +406,18 @@ internal class RowBuilder(
 			p[k] += LINEAR_STEP
 			evaluate(p)
 		}
-		return LinearFrame(evaluate(start), perturbed)
+		val startLengths = lengthsFor(start, params, baseLengths)
+		val pitched = PITCH_GROUPS.map { AutoBone.chainSkeleton(effectiveTorso(pitch(frame, it), prior).frame, startLengths) }
+		return LinearFrame(evaluate(start), perturbed, pitched)
 	}
+}
+
+/** [frame] with the trackers of [parts] leaning by [PITCH_STEP] more. */
+private fun pitch(frame: AutoBoneFrame, parts: List<BodyPart>): AutoBoneFrame {
+	val lean = Quaternion(cos(PITCH_STEP / 2).toFloat(), sin(PITCH_STEP / 2).toFloat(), 0f, 0f)
+	val bones = bodyPartMap<RecordedBone>()
+	for ((part, rec) in frame.bones) bones[part] = if (part in parts) rec.copy(rotation = rec.rotation * lean) else rec
+	return AutoBoneFrame(frame.floorLevel, frame.skeletonHeight, bones)
 }
 
 /**

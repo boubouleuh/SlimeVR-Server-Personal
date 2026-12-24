@@ -6,7 +6,7 @@ import kotlin.math.sqrt
 
 // Robust linear least squares, solved directly with a Cholesky decomposition.
 
-internal enum class RowKind { PRIOR, FOOT, FOOT_DIFFERENCE, POSITION }
+internal enum class RowKind { PRIOR, FOOT, FOOT_DIFFERENCE, STANCE, POSITION }
 
 /** One linear equation `coefficients · x = target`. */
 internal class Row(

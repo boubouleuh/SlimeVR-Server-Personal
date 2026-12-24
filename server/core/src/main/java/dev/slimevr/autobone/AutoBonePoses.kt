@@ -2,7 +2,10 @@ package dev.slimevr.autobone
 
 import io.github.axisangles.ktmath.Vector3
 import solarxr_protocol.datatypes.BodyPart
+import java.util.Collections
+import java.util.IdentityHashMap
 import kotlin.math.abs
+import kotlin.math.acos
 import kotlin.math.asin
 import kotlin.math.roundToInt
 
@@ -52,6 +55,21 @@ private const val FLOOR_LEVEL_TOLERANCE = 0.01f
 /** Size of a pose bin, both for segment verticality and for the head height in meters. */
 private const val POSE_BIN = 0.05f
 
+/** Smoothed acceleration (m/s²) above which a foot is not considered planted for a whole stance. */
+private const val STANCE_ACCELERATION = 0.6
+
+/** Smoothed rotation between two frames (radians, 20 ms) above which a foot is stepping or pivoting. */
+private const val STANCE_ROTATION = 0.007
+
+/** Frames on each side used for smoothing, also dropped from both ends of a stance. */
+private const val STANCE_MARGIN = 2
+
+/** Shortest stance, in frames (0.4 s). */
+private const val MIN_STANCE_FRAMES = 20
+
+/** The distinct poses of a period where the foot of the leg ending at [ankle] did not move. */
+internal class Stance(val ankle: BodyPart, val frames: List<AutoBoneFrame>)
+
 /**
  * Refuses recordings where a leg tracker is missing for most of the time: an inactive rotation is
  * an imputation (or a frozen identity), and foot contacts computed through it are meaningless.
@@ -93,6 +111,48 @@ internal fun distinctLegPoses(frames: List<AutoBoneFrame>): List<AutoBoneFrame> 
 
 /** One frame per distinct arm pose, for the positional (controller) measurements. */
 internal fun distinctArmPoses(frames: List<AutoBoneFrame>): List<AutoBoneFrame> = distinctPoses(frames, ARM_POSE_PARTS) { 0.0 }
+
+/**
+ * The periods where one foot stayed planted. [frames] is the whole recording in order; frames that
+ * are not in [usable] end a stance. Needs a foot tracker: a shin moves even when its foot does not.
+ */
+internal fun stances(frames: List<AutoBoneFrame>, usable: List<AutoBoneFrame>): List<Stance> {
+	val usableSet = Collections.newSetFromMap(IdentityHashMap<AutoBoneFrame, Boolean>()).apply { addAll(usable) }
+	return FEET.flatMap { (ankle, foot) ->
+		val acceleration = DoubleArray(frames.size)
+		val rotation = DoubleArray(frames.size)
+		val valid = BooleanArray(frames.size)
+		for (i in frames.indices) {
+			val rec = frames[i].bones[foot] ?: continue
+			valid[i] = rec.isRotationActive && rec.isAccelerationActive && legMeasured(frames[i], ankle) && frames[i] in usableSet
+			acceleration[i] = rec.acceleration.len().toDouble()
+			val previous = frames.getOrNull(i - 1)?.bones?.get(foot) ?: continue
+			rotation[i] = 2.0 * acos(abs(previous.rotation.dot(rec.rotation)).coerceIn(0f, 1f).toDouble())
+		}
+
+		val result = ArrayList<Stance>()
+		var start = 0
+		for (i in 0..frames.size) {
+			val still = i < frames.size &&
+				valid[i] &&
+				smoothed(acceleration, i) < STANCE_ACCELERATION &&
+				smoothed(rotation, i) < STANCE_ROTATION
+			if (still) continue
+			if (i - start >= MIN_STANCE_FRAMES) {
+				val period = frames.subList(start + STANCE_MARGIN, i - STANCE_MARGIN)
+				val leg = listOf(BodyPart.UPPER_CHEST, BodyPart.HIP, THIGH_OF_ANKLE.getValue(ankle), ankle)
+				result.add(Stance(ankle, distinctPoses(period, leg) { 0.0 }))
+			}
+			start = i + 1
+		}
+		result
+	}
+}
+
+private fun smoothed(values: DoubleArray, center: Int): Double {
+	val range = maxOf(0, center - STANCE_MARGIN)..minOf(values.lastIndex, center + STANCE_MARGIN)
+	return range.sumOf { values[it] } / (range.last - range.first + 1)
+}
 
 private fun distinctPoses(
 	frames: List<AutoBoneFrame>,

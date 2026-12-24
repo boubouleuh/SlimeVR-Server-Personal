@@ -34,6 +34,8 @@ data class AutoBoneDiagnostics(
 	/** Distinct poses the fit was made from. */
 	val framesUsed: Int,
 	val footRows: Int,
+	/** Horizontal equations of feet that stayed planted. */
+	val stanceRows: Int,
 	val positionRows: Int,
 	/** Floor level found by the fit, in tracking space. */
 	val floorLevel: Float,
@@ -61,8 +63,10 @@ data class AutoBoneResult(
  *
  * For fixed recorded rotations the forward kinematics of the skeleton is affine in the bone lengths,
  * so asking the ankles of planted feet to sit on the floor is a linear problem. The unknowns are the
- * bone lengths and the floor level: the floor level the skeleton uses is derived from the current
- * proportions and cannot be taken as a measurement. What anchors the scale is the user height (the
+ * bone lengths, the floor level, the rounding of the back and a small lean of each tracker: the floor
+ * level the skeleton uses is derived from the current proportions and cannot be taken as a
+ * measurement. A foot that stays planted must not slide either, which measures the thigh when
+ * sitting down. What anchors the scale is the user height (the
  * sum of the [prior]'s height bones), and anthropometric priors decide whatever the recording cannot.
  *
  * Squatting or sitting is what tells thigh, shin and torso apart, so a recording without such poses
@@ -169,6 +173,7 @@ object AutoBone {
 			builder.addFootRows(frame, rows)
 			if (rows.size > before && isFlexed(frame)) flexedPoses++
 		}
+		for (stance in stances(frames, usable)) builder.addStanceRows(stance, rows)
 		for (frame in armPoses) builder.addPositionRows(frame, rows)
 
 		require(rows.any { it.kind == RowKind.FOOT }) { "Recording has no usable head position or planted foot contact." }
@@ -177,7 +182,15 @@ object AutoBone {
 				"Sit down on a chair a few times during the recording."
 		}
 
-		var x = DoubleArray(builder.size) { if (it < m) params[it].center else floorStart.toDouble() }
+		var x = DoubleArray(builder.size) {
+			if (it < m) {
+				params[it].center
+			} else if (it == m) {
+				floorStart.toDouble()
+			} else {
+				0.0
+			}
+		}
 		val robust = DoubleArray(rows.size) { 1.0 }
 		val fixed = HashMap<Int, Double>()
 
@@ -313,10 +326,13 @@ object AutoBone {
 		var positionSum = 0.0
 		var positionRows = 0
 		var footRows = 0
+		var stanceRows = 0
 		for (i in rows.indices) {
 			if (robust[i] <= 0.0) continue
 			when (rows[i].kind) {
 				RowKind.FOOT, RowKind.FOOT_DIFFERENCE -> footRows++
+
+				RowKind.STANCE -> stanceRows++
 
 				RowKind.POSITION -> {
 					val r = rows[i].residual(x)
@@ -338,6 +354,7 @@ object AutoBone {
 			framesTotal = framesTotal,
 			framesUsed = framesUsed,
 			footRows = footRows,
+			stanceRows = stanceRows,
 			positionRows = positionRows,
 			floorLevel = x[params.size].toFloat(),
 			backRounding = x[params.size + 1].toFloat(),
