@@ -12,27 +12,26 @@ Règles à respecter : [`ARCHITECTURE.md`](ARCHITECTURE.md). Branche de travail 
 - Stay Aligned, ZUPT et « pied d'appui collant » remis au comportement upstream.
 - Traces désactivées par défaut.
 
-## Résultats sur les 14 enregistrements des 21–22/12
+## Résultats sur les 16 enregistrements des 21–24/12
 
-8 refusés (7 pour le tracker `RIGHT_UPPER_LEG` perdu, 1 sans squat ni assise).
-Sur les 6 autres :
+Refusés : 7 pour le tracker `RIGHT_UPPER_LEG` perdu, 1 sans squat ni assise. Sur les 8
+autres, avec la correction du dos qui s'arrondit (la tête descend en plus, en
+proportion de la flexion de hanche) :
 
 | | Torse | Cuisse | Tibia (genou → sol) |
 |---|---|---|---|
-| Moyenne (m) | 0,716 | 0,472 | 0,485 |
-| Écart-type (cm) | 1,0 | 3,4 | 2,6 |
+| Moyenne (m) | 0,718 | 0,430 | 0,518 |
+| Écart-type (cm) | 0,8 | 2,0 | 1,4 |
 
-L'objectif de 3 cm est tenu pour le torse et le tibia, pas pour la cuisse.
+Sans la correction, l'écart-type était de 1,0 / 3,4 / 2,6 cm et l'erreur des pieds plus
+haute sur les 8 enregistrements.
 
-**Ce que les données ne déterminent pas bien.** En décalant de 4 cm le partage
-cuisse/tibia des valeurs de départ, le résultat suit de 1,0 à 3,6 cm. Les calibrages
-avec une assise longue (21/12 20:27, 22/12 15:19) sont les plus indépendants des
-valeurs de départ et donnent cuisse ≈ 0,52, tibia ≈ 0,45. Les autres restent proches
-de l'anthropométrie. Sans mesure au mètre, on ne peut pas trancher.
-
-La répartition interne du torse, la largeur de hanches et le cou sont aussi peu
-observables. Les longueurs des bras restent à leur valeur de départ sans tracker
-d'avant-bras.
+**Limites.** Le partage cuisse/tibia dépend encore du modèle : le calibrage du 24/12
+15:08 donne 39/54, les autres environ 44/51. Une mesure au mètre permettrait de
+vérifier. La répartition interne du torse, la largeur de hanches, le cou et les bras
+(sans tracker d'avant-bras) sont peu ou pas observables. Sur des données sans dos
+arrondi, l'inconnue supplémentaire coûte environ 1,5 cm de précision (deux tolérances
+de test élargies).
 
 ## Reste à faire
 

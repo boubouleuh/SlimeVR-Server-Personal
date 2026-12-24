@@ -6,6 +6,7 @@ import dev.slimevr.skeleton.parentOf
 import io.github.axisangles.ktmath.Vector3
 import solarxr_protocol.datatypes.BodyPart
 import solarxr_protocol.rpc.SkeletonBone
+import kotlin.math.acos
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.sqrt
@@ -71,13 +72,19 @@ private const val PRIOR_REL_SIGMA_HIPS_WIDTH = 0.04
 /** Smallest prior standard deviation, in meters, so tiny bones keep a usable weight. */
 private const val MIN_PRIOR_SIGMA = 0.003
 
+/**
+ * How far the head may drop per radian of hip flexion because the back rounds, in meters. Fitted
+ * from the data, with this as the prior standard deviation around zero.
+ */
+private const val ROUNDING_SIGMA = 0.02
+
 /** Perturbation used to measure the affine coefficients of the forward model. */
 private const val LINEAR_STEP = 1.0
 
 /**
  * A solved bone parameter: a bone length, or a shared scale factor for a group of tied bones.
  * Bone lengths are `weights[i] * value` (weights are 1 for a single bone, the prior lengths for a
- * group). The floor level is an extra unknown placed after the last parameter.
+ * group). The floor level and the back rounding are extra unknowns placed after the last parameter.
  */
 internal class Param(
 	val bones: List<SkeletonBone>,
@@ -162,6 +169,22 @@ internal fun lengthsFor(p: DoubleArray, params: List<Param>, base: Map<SkeletonB
 	return result
 }
 
+/**
+ * Hip flexion of the measured legs, in radians. The back rounds when the hips flex, and no tracker
+ * sees it: the head ends up lower than a straight torso would put it.
+ */
+private fun hipFlexion(frame: AutoBoneFrame): Double {
+	val down = Vector3(0f, -1f, 0f)
+	val hip = frame.bones[BodyPart.HIP]?.rotation?.sandwich(down) ?: return 0.0
+	val angles = FEET.mapNotNull { (ankle, _) ->
+		if (!legMeasured(frame, ankle)) return@mapNotNull null
+		val thighPart = if (ankle == BodyPart.LEFT_LOWER_LEG) BodyPart.LEFT_UPPER_LEG else BodyPart.RIGHT_UPPER_LEG
+		val thigh = frame.bones.getValue(thighPart).rotation.sandwich(down)
+		acos((hip.x * thigh.x + hip.y * thigh.y + hip.z * thigh.z).coerceIn(-1f, 1f)).toDouble()
+	}
+	return if (angles.isEmpty()) 0.0 else angles.average()
+}
+
 /** Turns frames into linear equations over the unknowns. */
 internal class RowBuilder(
 	private val params: List<Param>,
@@ -171,8 +194,8 @@ internal class RowBuilder(
 	private val m = params.size
 	private val start = DoubleArray(m) { params[it].center }
 
-	/** Number of unknowns: every bone parameter plus the floor level. */
-	val size = m + 1
+	/** Number of unknowns: every bone parameter, the floor level and the back rounding. */
+	val size = m + 2
 
 	/** Gaussian priors on every unknown, and the total height tied to the user height. */
 	fun priorRows(floorLevel: Float): List<Row> {
@@ -185,6 +208,10 @@ internal class RowBuilder(
 		val floor = DoubleArray(size)
 		floor[m] = 1.0
 		rows.add(Row(floor, floorLevel.toDouble(), FLOOR_LEVEL_SIGMA, 1.0, RowKind.PRIOR))
+
+		val rounding = DoubleArray(size)
+		rounding[m + 1] = 1.0
+		rows.add(Row(rounding, 0.0, ROUNDING_SIGMA, 1.0, RowKind.PRIOR))
 
 		val height = DoubleArray(size)
 		for (k in 0 until m) {
@@ -214,9 +241,10 @@ internal class RowBuilder(
 			if (!legMeasured(frame, ankle)) continue
 			val quality = footContactWeight(frame, ankle, foot)
 			if (quality < MIN_CONTACT_WEIGHT) continue
-			// ankleY(p) - floor = 0
+			// ankleY(p) - floor + rounding * flexion = 0
 			val row = model.row(ankle, component = 1, tail = true, measured = 0f, sigma, quality, RowKind.FOOT) ?: continue
 			row.coefficients[m] = -1.0
+			row.coefficients[m + 1] = hipFlexion(torso.frame)
 			planted.add(row)
 		}
 		rows.addAll(planted)

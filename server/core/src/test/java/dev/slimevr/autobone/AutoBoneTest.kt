@@ -197,6 +197,37 @@ internal fun assertBodyRecovered(truth: Map<SkeletonBone, Float>, lengths: Map<S
 
 class AutoBoneTest {
 	@Test
+	fun `a back that rounds while squatting does not distort the legs`() = runTest {
+		val truth = perturbedTruth()
+		val frames = List(600) { i ->
+			// Squats of varying depth, the head dropping 5 cm per radian of hip flexion
+			val flexion = 1.5f * (i % 60) / 59f
+			val thigh = Quaternion.rotationAroundXAxis(flexion)
+			val shin = Quaternion.rotationAroundXAxis(-0.3f * flexion * ((i / 60) % 3) / 2f)
+			val frame = plantedFrame(
+				identityPose() +
+					mapOf(
+						BodyPart.LEFT_UPPER_LEG to thigh,
+						BodyPart.RIGHT_UPPER_LEG to thigh,
+						BodyPart.LEFT_LOWER_LEG to shin,
+						BodyPart.RIGHT_LOWER_LEG to shin,
+					),
+				truth,
+			)
+			val head = frame.bones.getValue(BodyPart.HEAD)
+			val rounded = bodyPartMap<RecordedBone>().also { it.putAll(frame.bones) }
+			rounded[BodyPart.HEAD] = head.copy(position = head.position!! - Vector3(0f, 0.05f * flexion, 0f))
+			frame.copy(bones = rounded)
+		}
+
+		val result = AutoBone.process(frames, defaultLengths(), defaultLengths(), 20)
+
+		// Without the rounding term the thigh comes out 6 cm too long
+		assertEquals(truth.getValue(SkeletonBone.UPPER_LEG), result.lengths.getValue(SkeletonBone.UPPER_LEG), 0.025f, "thigh")
+		assertEquals(truth.getValue(SkeletonBone.LOWER_LEG), result.lengths.getValue(SkeletonBone.LOWER_LEG), 0.035f, "shin")
+	}
+
+	@Test
 	fun `recovers the true proportions from varied planted poses`() = runTest {
 		val truth = perturbedTruth()
 		val prior = defaultLengths()

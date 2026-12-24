@@ -187,7 +187,7 @@ class AutoBoneBehaviour(
 				AppLogger.skeleton.info(
 					"[AutoBone] Diagnostics: measured=${diagnostics.measuredBones.sortedBy { it.ordinal }.joinToString(",") { it.name }}, " +
 						"constrained=${diagnostics.constrainedBones.sortedBy { it.ordinal }.joinToString(",") { it.name }}, " +
-						"poses ${diagnostics.framesUsed} from ${diagnostics.framesTotal} frames (${diagnostics.flexedPoses} squat/sit), " +
+						"poses ${diagnostics.framesUsed} from ${diagnostics.framesTotal} frames (${diagnostics.flexedPoses} squat/sit), back rounding %.3f m/rad, ".format(diagnostics.backRounding) +
 						"floor %.3f m, foot rows ${diagnostics.footRows}, ".format(diagnostics.floorLevel) +
 						"position rows ${diagnostics.positionRows}, position RMS %.4f m; deviation from prior (m) ± posterior std: %s"
 							.format(diagnostics.positionRmsError, details),

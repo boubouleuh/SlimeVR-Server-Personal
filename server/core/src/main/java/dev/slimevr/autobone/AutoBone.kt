@@ -39,6 +39,8 @@ data class AutoBoneDiagnostics(
 	val floorLevel: Float,
 	/** Distinct squatting or sitting poses with a planted foot. */
 	val flexedPoses: Int,
+	/** Fitted head drop per radian of hip flexion, in meters. */
+	val backRounding: Float,
 )
 
 data class AutoBoneResult(
@@ -204,6 +206,11 @@ object AutoBone {
 					clamped = true
 				}
 			}
+			// A rounded back can only lower the head
+			if (m + 1 !in fixed && x[m + 1] < 0.0) {
+				fixed[m + 1] = 0.0
+				clamped = true
+			}
 			if (!clamped) break
 			solve()
 		}
@@ -332,7 +339,8 @@ object AutoBone {
 			framesUsed = framesUsed,
 			footRows = footRows,
 			positionRows = positionRows,
-			floorLevel = x[x.size - 1].toFloat(),
+			floorLevel = x[params.size].toFloat(),
+			backRounding = x[params.size + 1].toFloat(),
 			flexedPoses = flexedPoses,
 		)
 	}

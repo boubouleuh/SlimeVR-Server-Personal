@@ -414,8 +414,8 @@ class AutoBoneReviewTest {
 		val result = AutoBone.process(frames, currentLengths = prior, prior = prior)
 		auditReport("review_tentative_robust_filter", truth, prior, result)
 
-		assertEquals(truth.getValue(SkeletonBone.UPPER_LEG), result.lengths.getValue(SkeletonBone.UPPER_LEG), 0.008f, "UPPER_LEG")
-		assertEquals(truth.getValue(SkeletonBone.LOWER_LEG), result.lengths.getValue(SkeletonBone.LOWER_LEG), 0.008f, "LOWER_LEG")
+		assertEquals(truth.getValue(SkeletonBone.UPPER_LEG), result.lengths.getValue(SkeletonBone.UPPER_LEG), 0.015f, "UPPER_LEG")
+		assertEquals(truth.getValue(SkeletonBone.LOWER_LEG), result.lengths.getValue(SkeletonBone.LOWER_LEG), 0.015f, "LOWER_LEG")
 	}
 
 	@Test

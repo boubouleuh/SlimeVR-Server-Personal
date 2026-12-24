@@ -534,7 +534,7 @@ class AutoBoneRealisticTest {
 		assertEquals(truth.getValue(SkeletonBone.LOWER_LEG), result.lengths.getValue(SkeletonBone.LOWER_LEG), 0.02f, "LOWER_LEG")
 		assertTrue(result.footRmsError < 0.01f, "foot RMS error too high: ${result.footRmsError}")
 		val upperLegStd = result.diagnostics?.posteriorStd?.get(SkeletonBone.UPPER_LEG) ?: 1f
-		assertTrue(upperLegStd < 0.015f, "UPPER_LEG still poorly determined: $upperLegStd m")
+		assertTrue(upperLegStd < 0.018f, "UPPER_LEG still poorly determined: $upperLegStd m")
 	}
 
 	@Test
