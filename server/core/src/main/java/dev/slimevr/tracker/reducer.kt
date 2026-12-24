@@ -88,8 +88,10 @@ fun reduce(
 			rawPosition = rawPosition,
 			position = position,
 			accumulatedTicks = accumulatedTicks,
-			rotationDirty = false,
-			lastReference = null,
+			// Only a rotation update re-applies the calibration. An acceleration or magnetometer
+			// packet arriving in between must leave a pending reset in place.
+			rotationDirty = state.rotationDirty && action.rotation == null,
+			lastReference = if (action.rotation == null) state.lastReference else null,
 		)
 	}
 

@@ -35,7 +35,9 @@ class NeckInputProcessor : SkeletonInputProcessor {
 		val headRotation = head.rotation
 
 		// Work with the rotation delta to avoid axes being ambiguous
-		val delta = upperChestRotation.inv() * headRotation
+		// The neck cannot bend past 180°, so always take the short way: with q on one side and -q on
+		// the other, raising the delta to a power would turn the long way around.
+		val delta = (upperChestRotation.inv() * headRotation).twinNearest(Quaternion.IDENTITY)
 
 		// Decompose the delta into its twist (forward) and swing (remaining/sides) along the x-axis
 		val projectedForward = delta.project(Vector3.POS_X)

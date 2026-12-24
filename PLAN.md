@@ -57,6 +57,9 @@ sont peu ou pas observables.
 | `head-root.kt`, `neck.kt` | Tourner la tête ne déplace pas le corps | `HeadRootTest` |
 | Bornes dans `filtering.kt` | Des paquets en rafale faisaient partir la prédiction | `FilteringTest` |
 | Signe des quaternions (`spine.kt`, `arms.kt`) | `q` et `-q` s'annulaient | `SkeletonStabilityTest`, `ArmsImputationTest` |
+| `tracker/reducer.kt` : reset en attente conservé | Un paquet d'accélération seul effaçait le reset avant son application | `TrackerUpdateTest` |
+| `rotation-refresh.kt` : position brute | Chaque recalibrage ajoutait une deuxième fois le décalage d'os à la position | `TrackerUpdateTest` |
+| `neck.kt` : signe du quaternion | Tête et torse de signes opposés pliaient le cou du mauvais côté | `NeckPolarityTest` |
 | `velocity.kt` | Vitesse angulaire fausse au changement de signe | `SkeletonStabilityTest` |
 | `localizer.kt` : plafond de `deltaTime`, garde NaN | Téléportation après une pause, os de longueur nulle | `LocalizerTest` |
 | `ik.kt`, `behaviours.kt`, `bodypart-ik-chains.kt` | Moins d'allocations par tick | `ConstraintTest`, `SkeletonStabilityTest` |
