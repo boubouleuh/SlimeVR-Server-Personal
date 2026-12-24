@@ -739,8 +739,7 @@ onboarding-automatic_proportions-recording-description-p1 = Effectuez les mouvem
 # Each line of text is a different list item
 onboarding-automatic_proportions-recording-steps =
     Debout, bien droit, faites tourner votre tête en cercle.
-    Accroupissez-vous puis relevez-vous plusieurs fois, le plus bas possible, en gardant le dos droit et les pieds à plat au sol.
-    Asseyez-vous sur une chaise puis relevez-vous plusieurs fois, en gardant les pieds à plat au sol et le dos droit.
+    Sans bouger les pieds, descendez à mi-hauteur en squat puis remontez, plusieurs fois, le dos droit et les bras tendus devant vous pour l'équilibre. Si le squat est difficile, asseyez-vous plutôt sur une chaise placée derrière vous, puis relevez-vous.
     Déplacez votre poids d'une jambe à l'autre plusieurs fois en gardant les deux pieds à plat au sol.
     Penchez tout le haut de votre corps vers la gauche puis vers la droite, en gardant le dos droit pour que la poitrine et le bassin bougent ensemble.
     S'il reste du temps à l'enregistrement, répétez ces étapes jusqu'à la fin.

@@ -1507,8 +1507,7 @@ onboarding-automatic_proportions-recording-description-p1 = Make the moves shown
 # Each line of text is a different list item
 onboarding-automatic_proportions-recording-steps =
     Standing up straight, roll your head in a circle.
-    Squat down and up several times, as deep as you can, with your back straight and your feet flat on the floor.
-    Sit down on a chair and stand back up a few times, keeping your feet flat on the floor and your back straight.
+    Without moving your feet, squat halfway down and back up several times with your back straight, holding your arms forward for balance. If squatting is hard, sit down on a chair behind you and stand back up instead.
     Shift your weight from one leg to the other a few times, keeping both feet flat on the floor.
     Lean your whole upper body to the left and right, keeping your back straight so your chest and pelvis move together.
     If there is time left on the recording, you can repeat these steps until it's finished.
