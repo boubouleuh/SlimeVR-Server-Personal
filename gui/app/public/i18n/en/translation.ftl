@@ -1512,6 +1512,12 @@ onboarding-automatic_proportions-recording-steps =
     Twist your upper body to the right (clockwise), then reach down toward the ground.
     Roll your hips in a circular motion as if you're using a hula hoop.
     If there is time left on the recording, you can repeat these steps until it's finished.
+onboarding-automatic_proportions-recording-steps-upright =
+    Standing up straight, roll your head in a circle.
+    Squat down and up several times, going as deep as you can with your back straight and your feet flat on the floor. If squats are hard, sit down on a chair and stand back up instead, keeping your feet flat on the floor and your back straight.
+    Shift your weight from one leg to the other a few times, keeping both feet flat on the floor.
+    Lean your whole upper body to the left and right, keeping your back straight so your chest and pelvis move together.
+    If there is time left on the recording, you can repeat these steps until it's finished.
 onboarding-automatic_proportions-recording-processing = Processing the result
 # $time (Number) - Seconds left for the automatic calibration recording to finish (max 20)
 onboarding-automatic_proportions-recording-timer = { $time ->

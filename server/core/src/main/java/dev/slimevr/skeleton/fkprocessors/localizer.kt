@@ -32,6 +32,14 @@ const val FLOOR_TOUCH_DISTANCE = 0.03f
 const val SITTING_KNEE_THRESHOLD = -0.4f
 val SITTING_DURATION = 0.8.seconds
 
+// Below this squared length a knee bone is degenerate and its direction is meaningless
+private const val KNEE_LENGTH_EPSILON = 1e-8f
+
+// A long gap between two frames (mocap mode toggled off then on, positional head lost then
+// regained) must not be integrated as a single step or the body teleports.
+const val LOCALIZER_MAX_DELTA_TIME = 0.1f
+fun clampLocalizerDeltaTime(seconds: Float) = seconds.coerceIn(0f, LOCALIZER_MAX_DELTA_TIME)
+
 // Legs, spine and head are always used even if inactive
 val alwaysActiveBodyParts = arrayOf(
 	BodyPart.LEFT_LOWER_LEG,
@@ -58,9 +66,13 @@ object FloorLocalizer {
 	} ?: false
 
 	// Not necessarily the lowest bone, but always a bone touching the floor
-	fun getPlantedBone(inputs: InputSkeleton, fk: ComputedSkeleton): BodyPart? {
-		val bonesTouchingFloor = fk.filter { it.key in getActiveBodyParts(inputs) }.filter { isBoneOnFloor(it.value) }.values
-		return bonesTouchingFloor.minByOrNull { it.acceleration.lenSq() }?.bodyPart
+	fun getPlantedBone(inputs: InputSkeleton, fk: ComputedSkeleton, previous: BodyPart? = null): BodyPart? {
+		val bonesTouchingFloor = fk.filter { it.key in getActiveBodyParts(inputs) }.filter { isBoneOnFloor(it.value) }
+		if (bonesTouchingFloor.isEmpty()) return null
+		// Keep following the same planted bone as long as it still touches the floor, so the floor
+		// target doesn't jump between feet on every frame of a step.
+		if (previous != null && bonesTouchingFloor.containsKey(previous)) return previous
+		return bonesTouchingFloor.values.minByOrNull { it.acceleration.lenSq() }?.bodyPart
 	}
 
 	const val GROUNDING_DAMPENING_MULTIPLIER = 15f
@@ -85,9 +97,14 @@ object SittingLocalizer {
 		val leftKnee = fk[BodyPart.LEFT_UPPER_LEG] ?: return false
 		val rightKnee = fk[BodyPart.RIGHT_UPPER_LEG] ?: return false
 
+		// A zero-length bone would make unit() produce NaN; treat it as not sitting
+		val leftTail = leftKnee.localTailPosition
+		val rightTail = rightKnee.localTailPosition
+		if (leftTail.lenSq() < KNEE_LENGTH_EPSILON || rightTail.lenSq() < KNEE_LENGTH_EPSILON) return false
+
 		// if the y component of the vectors is small then the user is probably sitting
-		val leftKneeVertical = leftKnee.localTailPosition.unit().y
-		val rightKneeVertical = rightKnee.localTailPosition.unit().y
+		val leftKneeVertical = leftTail.unit().y
+		val rightKneeVertical = rightTail.unit().y
 		val sittingLeft = leftKneeVertical > SITTING_KNEE_THRESHOLD
 		val sittingRight = rightKneeVertical > SITTING_KNEE_THRESHOLD
 
@@ -158,9 +175,20 @@ object DeadReckoningLocalizer {
 	}.let { Vector3(it.x, 0f, it.z) }
 
 	const val VELOCITY_DAMPING = 3.8f
+
+	// Zero-velocity update: below these thresholds the body is standing still, so residual
+	// accelerometer bias must not keep integrating into velocity (and then into position).
+	const val ZUPT_ACCEL_THRESHOLD = 0.35f
+	const val ZUPT_VELOCITY_THRESHOLD = 0.05f
+
 	fun computeNewVelocity(velocity: Vector3, acceleration: Vector3, deltaTime: Float): Vector3 {
 		val dampenedVelocity = velocity * exp(-VELOCITY_DAMPING * deltaTime)
-		return dampenedVelocity + (acceleration * deltaTime)
+		val newVelocity = dampenedVelocity + (acceleration * deltaTime)
+		return if (acceleration.len() <= ZUPT_ACCEL_THRESHOLD && newVelocity.len() <= ZUPT_VELOCITY_THRESHOLD) {
+			Vector3.ZERO
+		} else {
+			newVelocity
+		}
 	}
 
 	fun computeDisplacement(velocity: Vector3, acceleration: Vector3, deltaTime: Float): Vector3 = (velocity * deltaTime) + (acceleration * 0.5f * deltaTime * deltaTime)
@@ -215,7 +243,7 @@ class LocalizerFkProcessor(val settings: Settings) :
 
 		val now = timeSource.markNow()
 		val deltaTimeDuration = now - lastProcessTime
-		val deltaTime = deltaTimeDuration.inFloatingSeconds
+		val deltaTime = clampLocalizerDeltaTime(deltaTimeDuration.inFloatingSeconds)
 		lastProcessTime = now
 
 		// The absolute lowest bone
@@ -239,7 +267,7 @@ class LocalizerFkProcessor(val settings: Settings) :
 		}
 
 		// Floor
-		val currentPlantedBone = FloorLocalizer.getPlantedBone(mutableInputSkeleton, fk)
+		val currentPlantedBone = FloorLocalizer.getPlantedBone(mutableInputSkeleton, fk, lastPlantedBone)
 		val currentFloor = fk[currentPlantedBone]?.tailPosition
 		// Target floor bone changed, or we're in acceleration tracking, reset target to current
 		if (currentPlantedBone != lastPlantedBone || followSource == FollowSource.DEAD_RECKONING) {

@@ -39,6 +39,15 @@ private const val PREDICTION_MS_MAX = 25.0 // 2.5 ticks
 private val PREDICTION_CARRYOVER_TIME = 25.milliseconds // 2.5 ticks
 private const val MAX_PREDICTION_CARRYOVER_RATIO = 0.5 // 200tps
 
+// Upper bound on predictionTime / poseTimeDelta. Normally below ~2 at 200tps, but a very short
+// gap between two poses (bursty packets) would otherwise multiply the last rotation delta many
+// times over and throw the predicted pose far ahead of the measured one.
+private const val MAX_PREDICTION_GAIN = 3f
+
+// How far past the predicted pose the upsampler may extrapolate, in units of the last pose delta.
+// Without this, a tiny timeBetweenPoses or a long packet gap lets the log extrapolation run away.
+private const val MAX_EXTRAPOLATION_AMOUNT = 1.0
+
 // Used to minimize latency even more for arm tracking where it is more noticeable
 private val PART_MULTIPLIER = BodyPartMap(
 	mapOf(
@@ -91,7 +100,7 @@ private fun computeTimeBetweenPoses(
 	return (lastPoseCarryoverTime + poseTimeDelta).coerceAtLeast(Duration.ZERO)
 }
 
-private fun computePredictedRotation(
+internal fun computePredictedRotation(
 	previousRotation: Quaternion?,
 	previousPredictedRotation: Quaternion?,
 	targetRotation: Quaternion,
@@ -106,7 +115,7 @@ private fun computePredictedRotation(
 		?: Quaternion.IDENTITY
 
 	val currentDelta = if (poseTimeDelta > Duration.ZERO) {
-		val t = (predictionTime / poseTimeDelta).toFloat()
+		val t = (predictionTime / poseTimeDelta).toFloat().coerceAtMost(MAX_PREDICTION_GAIN)
 		targetRotation.localAbout(previousRotation).pow(t)
 	} else {
 		Quaternion.IDENTITY
@@ -115,7 +124,7 @@ private fun computePredictedRotation(
 	return targetRotation * previousPredictionDelta * currentDelta
 }
 
-private fun computeInterpolationRatio(
+internal fun computeInterpolationRatio(
 	timeSinceLastPose: Duration,
 	timeBetweenPoses: Duration,
 	extrapolationLogBase: Double,
@@ -126,7 +135,7 @@ private fun computeInterpolationRatio(
 	//  0 = we just got started, 1 = we should have the next one, >1 = we didn't get it yet; packet lost or late
 	val rawRatio = if (timeBetweenPoses > Duration.ZERO) timeSinceLastPoseClamped / timeBetweenPoses else 1.0
 	// In case the rawRatio is >1, we extrapolate using log to keep some smooth perceived movement.
-	val extrapolationAmount = log((rawRatio).coerceAtLeast(1.0), extrapolationLogBase)
+	val extrapolationAmount = log((rawRatio).coerceAtLeast(1.0), extrapolationLogBase).coerceAtMost(MAX_EXTRAPOLATION_AMOUNT)
 	// Resulting ratio to use for interpolation, including extrapolation if any.
 	return (rawRatio.coerceAtMost(1.0) + extrapolationAmount).toFloat()
 }

@@ -22,7 +22,7 @@ import kotlin.time.Duration.Companion.seconds
 val HID_POLL_INTERVAL = 3.seconds
 const val HID_READ_BUFFER_SIZE = 64
 const val HID_READ_TIMEOUT_MS = 100
-const val HID_STALL_READS = 100
+const val HID_STALL_READS = 30
 
 private data class ActiveReceiver(val job: Job, val receiver: HIDReceiver)
 
@@ -151,7 +151,6 @@ private suspend fun readReports(connection: HidConnection, receiver: HIDReceiver
 	var emptyReads = 0
 
 	var protocol: Int? = null
-	val helloTime = System.currentTimeMillis()
 
 	while (currentCoroutineContext().isActive) {
 		val read = try {
@@ -172,16 +171,15 @@ private suspend fun readReports(connection: HidConnection, receiver: HIDReceiver
 			read > 0 -> {
 				emptyReads = 0
 				if (protocol == null) {
-					val newProtocol = when {
-						buffer[1].toUByte().toInt() == HIDPacketIdV3.DONGLE_INFO.id -> buffer[16].toUByte().toInt()
-						helloTime + 1000 < System.currentTimeMillis() -> HID_PROTOCOL_LEGACY
-						else -> null
+					val newProtocol = if (buffer[1].toUByte().toInt() == HIDPacketIdV3.DONGLE_INFO.id) {
+						HID_PROTOCOL_V3
+					} else {
+						HID_PROTOCOL_LEGACY
 					}
-					if (newProtocol != null) {
-						protocol = newProtocol
-						receiver.observeProtocol(protocol)
-						handlePacket(receiver, protocol, buffer, read)
-					}
+					protocol = newProtocol
+					receiver.observeProtocol(protocol)
+					if (protocol == HID_PROTOCOL_V3) receiver.sendCommand(encodeSendTrackersList())
+					handlePacket(receiver, protocol, buffer, read)
 				} else {
 					handlePacket(receiver, protocol, buffer, read)
 				}

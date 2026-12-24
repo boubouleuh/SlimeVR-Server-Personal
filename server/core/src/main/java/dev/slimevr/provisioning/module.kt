@@ -5,6 +5,7 @@ import dev.slimevr.VRServer
 import dev.slimevr.config.DevicesConfig
 import dev.slimevr.context.Behaviour
 import dev.slimevr.context.Context
+import dev.slimevr.logging.AppLogger
 import dev.slimevr.serial.SerialServer
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -104,6 +105,7 @@ data class ProvisioningManager(
 								} catch (e: CancellationException) {
 									throw e
 								} catch (e: Exception) {
+									AppLogger.serial.error(e, "Provisioning failed on port $portLocation")
 									context.dispatch(
 										ProvisioningActions.TrackerStatusChanged(portLocation, TrackerProvisioningStatus.CONNECTION_ERROR),
 									)

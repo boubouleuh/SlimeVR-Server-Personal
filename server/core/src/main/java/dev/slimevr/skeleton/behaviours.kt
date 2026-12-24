@@ -264,6 +264,10 @@ class ComputedSkeletonBehaviour(
 
 		// Build a single empty map of BoneStates (FK/IK result) for output that we'll mutate for performance
 		val mutableComputedSkeleton: ComputedSkeleton = bodyPartMap()
+		// Reused per-frame buffers, so each tick doesn't allocate these maps
+		val mutableBoneInputs: InputSkeleton = bodyPartMap()
+		val beforeFk: InputSkeleton = bodyPartMap()
+		val ikTargets = bodyPartMap<Vector3>()
 		var tickCounter = 0L
 
 		receiver.context.scope.launch(dispatcher) {
@@ -286,8 +290,9 @@ class ComputedSkeletonBehaviour(
 							receiver.context.dispatch(SkeletonActions.ProcessorResetsApplied(pendingResets.size))
 						}
 
-						// Use single map for the inputs that we'll mutate for performance
-						val mutableBoneInputs: InputSkeleton = BodyPartMap(targetState.boneInputs)
+						// Reuse the inputs map instead of copying it into a fresh one each frame
+						mutableBoneInputs.clear()
+						mutableBoneInputs.putAll(targetState.boneInputs)
 
 						// Run pre-FK processors (input processors)
 						for (processor in inputProcessors) processor.process(mutableBoneInputs, targetState.skeletonHeight)
@@ -305,7 +310,8 @@ class ComputedSkeletonBehaviour(
 
 						// Run FK processors. They write into boneInputs.
 						// beforeFk allows figuring out which bones changed to re-run FK on.
-						val beforeFk = BodyPartMap(mutableBoneInputs)
+						beforeFk.clear()
+						beforeFk.putAll(mutableBoneInputs)
 						for (processor in fkProcessors) {
 							processor.process(mutableBoneInputs, mutableComputedSkeleton, targetState.floorLevel)
 
@@ -328,7 +334,7 @@ class ComputedSkeletonBehaviour(
 						}
 
 						// Run IK processors
-						val ikTargets = bodyPartMap<Vector3>()
+						ikTargets.clear()
 						for (processor in targetProcessors) processor.process(ikTargets, mutableBoneInputs, mutableComputedSkeleton, targetState.floorLevel)
 
 						// Run IK
@@ -337,7 +343,7 @@ class ComputedSkeletonBehaviour(
 							mutableComputedSkeleton,
 							ikTargets.map { (bodyPart, target) ->
 								IKChainGoal(
-									BODY_PART_IK_CHAIN_MAP[bodyPart] ?: listOf(bodyPart),
+									ikChainFor(bodyPart),
 									target,
 								)
 							},

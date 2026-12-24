@@ -744,6 +744,12 @@ onboarding-automatic_proportions-recording-steps =
     Tournez le haut de votre corps vers la droite (dans le sens des aiguilles d'une montre), puis penchez-vous vers le sol.
     Faites rouler vos hanches dans un mouvement circulaire comme si vous utilisiez un cerceau.
     S'il reste du temps à l'enregistrement, répétez les étapes jusqu'à la fin de ce dernier.
+onboarding-automatic_proportions-recording-steps-upright =
+    Debout, bien droit, faites tourner votre tête en cercle.
+    Accroupissez-vous puis relevez-vous plusieurs fois, le plus bas possible, en gardant le dos droit et les pieds à plat au sol. Si les squats sont difficiles, asseyez-vous sur une chaise puis relevez-vous à la place, en gardant les pieds à plat au sol et le dos droit.
+    Déplacez votre poids d'une jambe à l'autre plusieurs fois en gardant les deux pieds à plat au sol.
+    Penchez tout le haut de votre corps vers la gauche puis vers la droite, en gardant le dos droit pour que la poitrine et le bassin bougent ensemble.
+    S'il reste du temps à l'enregistrement, répétez ces étapes jusqu'à la fin.
 onboarding-automatic_proportions-recording-processing = Traitement du résultat
 # $time (Number) - Seconds left for the automatic calibration recording to finish (max 20)
 onboarding-automatic_proportions-recording-timer =

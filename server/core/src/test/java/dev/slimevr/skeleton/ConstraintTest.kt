@@ -7,7 +7,9 @@ import io.github.axisangles.ktmath.EulerOrder
 import io.github.axisangles.ktmath.Quaternion
 import io.github.axisangles.ktmath.Vector3
 import org.junit.jupiter.api.Test
+import solarxr_protocol.datatypes.BodyPart
 import kotlin.math.sqrt
+import kotlin.test.assertEquals
 
 class ConstraintTest {
 	@Test
@@ -66,5 +68,26 @@ class ConstraintTest {
 
 		quaternionAssertEquals(twist, testTwist, message = "Twist is not equal")
 		quaternionAssertEquals(swing, testSwing, message = "Swing is not equal")
+	}
+
+	@Test
+	fun kneesCanFlexFullyAndAreClampedBeyondTheAnatomicalRange() {
+		val knee = BODY_PART_CONSTRAINT_MAP.getValue(BodyPart.LEFT_LOWER_LEG)
+
+		// Heel to butt is around -150 to -160 degrees around the hinge axis and must pass through
+		val fullFlexion = Quaternion.rotationAroundXAxis(-160f * FastMath.DEG_TO_RAD)
+		quaternionAssertEquals(
+			fullFlexion,
+			knee.apply(Quaternion.IDENTITY, fullFlexion),
+			message = "A full knee flexion was clamped",
+		)
+
+		// Cannot hyperextend past 6 degrees
+		val hyperextended = knee.apply(Quaternion.IDENTITY, Quaternion.rotationAroundXAxis(20f * FastMath.DEG_TO_RAD))
+		assertEquals(6f, hyperextended.angleAboutR(Vector3.POS_X) * FastMath.RAD_TO_DEG, 0.5f)
+
+		// Cannot flex past -165 degrees
+		val overFlexed = knee.apply(Quaternion.IDENTITY, Quaternion.rotationAroundXAxis(-176f * FastMath.DEG_TO_RAD))
+		assertEquals(-165f, overFlexed.angleAboutR(Vector3.POS_X) * FastMath.RAD_TO_DEG, 0.5f)
 	}
 }

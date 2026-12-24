@@ -43,9 +43,15 @@ object TrackerYawCorrection {
 
 		Motion.RESTING -> adjustLockedTracker(trackerState, applyYawCorrection)
 
-		// Do not adjust trackers that were recently resting
-		// to support play styles that are primarily at rest
-		Motion.STARTED_ROTATING -> null
+		// Keep correcting at reduced gain while the tracker has just left rest, so drift does not
+		// accumulate during the transition watchdog. Only the moving-tracker forces apply: the
+		// locked force would fight the movement that just started.
+		Motion.STARTED_ROTATING -> adjustMovingTracker(
+			trackerState,
+			trackerStates,
+			applyYawCorrection * StayAlignedDefaults.STARTED_ROTATING_CORRECTION_GAIN,
+			userConfig,
+		)
 	}
 
 	/**

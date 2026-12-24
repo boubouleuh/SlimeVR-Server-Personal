@@ -1,3 +1,7 @@
+# This fork of SlimeVR Server
+
+This is a fork that is customized by me for MY usage. I don't encourage anyone to use it.
+
 # SlimeVR Server
 Server app for SlimeVR ecosystem
 

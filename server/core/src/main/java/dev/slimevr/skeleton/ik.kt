@@ -1,7 +1,6 @@
 package dev.slimevr.skeleton
 
 import com.jme3.math.FastMath
-import dev.slimevr.util.subListOfLast
 import io.github.axisangles.ktmath.Quaternion
 import io.github.axisangles.ktmath.Vector3
 import solarxr_protocol.datatypes.BodyPart
@@ -69,9 +68,16 @@ fun fromChainToTarget(
 	bones: ComputedSkeleton,
 	chain: IKChain,
 	target: Vector3,
+): Quaternion? = fromChainToTarget(bodyPart, bones, chain.last(), target)
+
+private fun fromChainToTarget(
+	bodyPart: BodyPart,
+	bones: ComputedSkeleton,
+	chainTailBodyPart: BodyPart,
+	target: Vector3,
 ): Quaternion? {
 	val bone = requireBone(bones, bodyPart)
-	val chainTail = requireBone(bones, chain.last()).tailPosition
+	val chainTail = requireBone(bones, chainTailBodyPart).tailPosition
 
 	val localChainTail = chainTail - bone.headPosition
 	val localChainTailLenSq = localChainTail.lenSq()
@@ -133,8 +139,16 @@ fun rotateChain(
 	boneInputs: InputSkeleton,
 	chain: IKChain,
 	rotation: Quaternion,
+) = rotateChain(boneInputs, chain, 0, rotation)
+
+fun rotateChain(
+	boneInputs: InputSkeleton,
+	chain: IKChain,
+	startIndex: Int,
+	rotation: Quaternion,
 ) {
-	for (bodyPart in chain) {
+	for (index in startIndex until chain.size) {
+		val bodyPart = chain[index]
 		boneInputs.compute(bodyPart) { _, boneInput ->
 			requireNotNull(boneInput) {
 				"The provided bone inputs are missing \"${bodyPart}\" from the IK chain."
@@ -149,14 +163,15 @@ fun ccdIkIteration(
 	mutableBoneInputs: InputSkeleton,
 	mutableComputedSkeleton: ComputedSkeleton,
 	chain: IKChain,
+	startIndex: Int,
 	target: Vector3,
 	offsetConstraint: Constraint?,
 	constraint: Constraint?,
 ) {
 	// TODO: Do we need annealing and/or dampening?
 	// The first bone in the chain is the one we are adjusting in this iteration
-	val bodyPart = chain.first()
-	val offset = fromChainToTarget(bodyPart, mutableComputedSkeleton, chain, target) ?: return
+	val bodyPart = chain[startIndex]
+	val offset = fromChainToTarget(bodyPart, mutableComputedSkeleton, chain.last(), target) ?: return
 
 	// Constrain the local offset
 	val localConstrainedOffset = offsetConstraint?.let {
@@ -178,11 +193,11 @@ fun ccdIkIteration(
 	} ?: localConstrainedOffset
 
 	// Mutate the input skeleton
-	rotateChain(mutableBoneInputs, chain, constrainedOffset)
+	rotateChain(mutableBoneInputs, chain, startIndex, constrainedOffset)
 
-	// Only build bones for inputs that were changed
+	// Only build bones for inputs that were changed, starting from the bone we adjusted.
 	// If performance is bad, we can combine buildBones calls for non-overlapping IK chains
-	buildBones(mutableComputedSkeleton, mutableBoneInputs, chain)
+	buildBonesFrom(mutableComputedSkeleton, mutableBoneInputs, bodyPart)
 }
 
 typealias IKChain = List<BodyPart>
@@ -218,18 +233,17 @@ fun ccdIk(
 			if (chainDistanceFromTarget(mutableComputedSkeleton, chain, target) <= threshold) continue
 			allGoalsMet = false
 
-			// The chain from the current bone to the end, iterating backwards
-			// TODO We can avoid making any objects or just cache this if it's slow,
-			//  check performance to see if needed
-			val iterationChain = chain.subListOfLast((i % chain.size) + 1)
-			val bodyPart = iterationChain.first()
+			// The chain from the current bone to the end, iterating backwards. Index-based so no
+			// sub-list is allocated per iteration.
+			val startIndex = chain.size - ((i % chain.size) + 1)
 			ccdIkIteration(
 				mutableBoneInputs,
 				mutableComputedSkeleton,
-				iterationChain,
+				chain,
+				startIndex,
 				target,
-				offsetConstraints?.get(bodyPart),
-				constraints?.get(bodyPart),
+				offsetConstraints?.get(chain[startIndex]),
+				constraints?.get(chain[startIndex]),
 			)
 		}
 		if (allGoalsMet) break

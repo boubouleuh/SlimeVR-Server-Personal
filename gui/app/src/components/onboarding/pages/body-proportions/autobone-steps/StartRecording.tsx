@@ -6,6 +6,7 @@ import { useLocalization } from '@fluent/react';
 import { useEffect, useRef, useState } from 'react';
 import { PlayCircleIcon } from '@/components/commons/icon/PlayIcon';
 import { useDebouncedEffect } from '@/hooks/timeout';
+import { useAutoboneSteps } from './steps';
 
 export function StartRecording({
   nextStep,
@@ -19,6 +20,7 @@ export function StartRecording({
   active: boolean;
 }) {
   const { l10n } = useLocalization();
+  const steps = useAutoboneSteps();
   const { startRecording } = useAutobone();
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const [paused, setPaused] = useState(true);
@@ -69,16 +71,11 @@ export function StartRecording({
               </Typography>
             </div>
             <ol className="list-decimal mobile:px-4 nsmol:hidden">
-              <>
-                {l10n
-                  .getString('onboarding-automatic_proportions-recording-steps')
-                  .split('\n')
-                  .map((line, i) => (
-                    <li key={i}>
-                      <Typography>{line}</Typography>
-                    </li>
-                  ))}
-              </>
+              {steps.map((line, i) => (
+                <li key={i}>
+                  <Typography>{line}</Typography>
+                </li>
+              ))}
             </ol>
             <div className="flex nsmol:hidden">
               <TipBox>{l10n.getString('tips-do_not_move_heels')}</TipBox>

@@ -29,3 +29,10 @@ val BODY_PART_IK_CHAIN_MAP: BodyPartMap<IKChain> = BodyPartMap(
 		),
 	),
 )
+
+private val SINGLE_PART_IK_CHAINS: BodyPartMap<IKChain> = BodyPartMap(
+	BodyPart.entries.associateWith { listOf(it) },
+)
+
+/** Returns the IK chain whose end bone is [bodyPart], or a single-bone chain when it has none. */
+fun ikChainFor(bodyPart: BodyPart): IKChain = BODY_PART_IK_CHAIN_MAP[bodyPart] ?: SINGLE_PART_IK_CHAINS.getValue(bodyPart)

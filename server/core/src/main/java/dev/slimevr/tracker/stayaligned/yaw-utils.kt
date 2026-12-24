@@ -140,3 +140,24 @@ object YawUtils {
 
 	private val MIN_ON_SIDE_ANGLE = Angle.ofDeg(30.0f)
 }
+
+/**
+ * Updates an estimate of a tracker's yaw drift rate from the yaw change it shows while locked.
+ *
+ * A locked tracker is assumed to be at rest, so the absolute yaw change it reports over
+ * [deltaTime] seconds is its drift. The estimate is a first-order low-pass filter and is capped
+ * at [StayAlignedDefaults.MAX_LEARNED_YAW_CORRECTION].
+ */
+fun estimateYawDriftRate(
+	previousEstimate: Angle?,
+	deltaYaw: Angle,
+	deltaTime: Float,
+	timeConstantSeconds: Float = StayAlignedDefaults.DRIFT_RATE_LEARNING_TIME_CONSTANT_SECONDS,
+): Angle {
+	if (deltaTime <= 0f) return previousEstimate ?: Angle.ZERO
+	val maxRad = StayAlignedDefaults.MAX_LEARNED_YAW_CORRECTION.toRad()
+	val measuredRad = (abs(deltaYaw.toRad()) / deltaTime).coerceAtMost(maxRad)
+	val previous = previousEstimate ?: return Angle.ofRad(measuredRad)
+	val alpha = (deltaTime / timeConstantSeconds).coerceIn(0f, 1f)
+	return Angle.ofRad(previous.toRad() + (measuredRad - previous.toRad()) * alpha)
+}

@@ -8,6 +8,7 @@ import { P, match } from 'ts-pattern';
 import { AutoboneErrorModal } from './AutoboneErrorModal';
 import { PlayCircleIcon } from '@/components/commons/icon/PlayIcon';
 import { useDebouncedEffect } from '@/hooks/timeout';
+import { useAutoboneSteps } from './steps';
 
 export function Recording({
   nextStep,
@@ -19,6 +20,7 @@ export function Recording({
   active: boolean;
 }) {
   const { l10n } = useLocalization();
+  const steps = useAutoboneSteps();
   const { progress, hasCalibration, hasRecording, eta } = useAutobone();
   const [modalOpen, setModalOpen] = useState(false);
 
@@ -103,16 +105,11 @@ export function Recording({
           </Typography>
         </div>
         <ol className="list-decimal mobile:px-4 nsmol:hidden">
-          <>
-            {l10n
-              .getString('onboarding-automatic_proportions-recording-steps')
-              .split('\n')
-              .map((line, i) => (
-                <li key={i}>
-                  <Typography>{line}</Typography>
-                </li>
-              ))}
-          </>
+          {steps.map((line, i) => (
+            <li key={i}>
+              <Typography>{line}</Typography>
+            </li>
+          ))}
         </ol>
         <div className="flex">
           <TipBox>{l10n.getString('tips-do_not_move_heels')}</TipBox>

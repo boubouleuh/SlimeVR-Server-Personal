@@ -5,6 +5,7 @@ import dev.slimevr.config.UserConfigData
 import dev.slimevr.math.angle.Angle
 import dev.slimevr.tracker.Motion
 import dev.slimevr.tracker.Tracker
+import dev.slimevr.tracker.TrackerState
 import dev.slimevr.tracker.stayaligned.TrackerYawCorrection
 import io.github.axisangles.ktmath.EulerAngles
 import io.github.axisangles.ktmath.EulerOrder
@@ -12,11 +13,13 @@ import kotlinx.coroutines.test.runTest
 import solarxr_protocol.datatypes.BodyPart
 import solarxr_protocol.datatypes.TrackerStatus
 import solarxr_protocol.rpc.StayAlignedRelaxedPose
+import kotlin.math.abs
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNotEquals
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
+import kotlin.test.assertTrue
 
 /**
  * Tests the entry point of Stay Aligned
@@ -102,13 +105,7 @@ class ComputeYawCorrectionTest {
 	fun `computeYawCorrection with moving tracker OK`() = runTest {
 		val result = TrackerYawCorrection.computeYawCorrection(
 			movingTrackerState,
-			listOf(
-				movingTrackerState,
-				movingTrackerState.copy(bodyPart = BodyPart.LEFT_UPPER_LEG, rotation = fiveYaw),
-				movingTrackerState.copy(bodyPart = BodyPart.RIGHT_UPPER_LEG, rotation = fiveYaw),
-				movingTrackerState.copy(bodyPart = BodyPart.LEFT_LOWER_LEG, rotation = fiveYaw),
-				movingTrackerState.copy(bodyPart = BodyPart.RIGHT_LOWER_LEG, rotation = fiveYaw),
-			),
+			fullTrackerSet(movingTrackerState),
 			Angle(0.002f),
 			userConfigWithPoses,
 		)
@@ -116,4 +113,36 @@ class ComputeYawCorrectionTest {
 		assertNotNull(result)
 		assertNotEquals(0f, result.toDeg())
 	}
+
+	@Test
+	fun `computeYawCorrection with tracker leaving rest corrects at reduced gain`() = runTest {
+		val moving = TrackerYawCorrection.computeYawCorrection(
+			movingTrackerState,
+			fullTrackerSet(movingTrackerState),
+			Angle(0.002f),
+			userConfigWithPoses,
+		)
+		val started = TrackerYawCorrection.computeYawCorrection(
+			primarilyAtRestTrackerState,
+			fullTrackerSet(primarilyAtRestTrackerState),
+			Angle(0.002f),
+			userConfigWithPoses,
+		)
+
+		assertNotNull(moving)
+		assertNotNull(started)
+		// Correction still runs while leaving rest instead of a dead zone...
+		assertNotEquals(0f, started.toDeg())
+		// ...but never faster than the moving tracker's correction, and in the same direction.
+		assertTrue(abs(started.toDeg()) <= abs(moving.toDeg()) + 1e-6f, "started=${started.toDeg()} moving=${moving.toDeg()}")
+		assertTrue(started.toDeg() * moving.toDeg() > 0f, "started=${started.toDeg()} moving=${moving.toDeg()}")
+	}
+
+	private fun fullTrackerSet(target: TrackerState) = listOf(
+		target,
+		target.copy(bodyPart = BodyPart.LEFT_UPPER_LEG, rotation = fiveYaw),
+		target.copy(bodyPart = BodyPart.RIGHT_UPPER_LEG, rotation = fiveYaw),
+		target.copy(bodyPart = BodyPart.LEFT_LOWER_LEG, rotation = fiveYaw),
+		target.copy(bodyPart = BodyPart.RIGHT_LOWER_LEG, rotation = fiveYaw),
+	)
 }

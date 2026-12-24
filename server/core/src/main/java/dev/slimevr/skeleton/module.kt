@@ -2,6 +2,7 @@ package dev.slimevr.skeleton
 
 import com.jme3.math.FastMath
 import dev.slimevr.Phase1ContextProvider
+import dev.slimevr.VRServer
 import dev.slimevr.autobone.AutoBoneRecorder
 import dev.slimevr.config.Settings
 import dev.slimevr.context.Behaviour
@@ -48,6 +49,16 @@ data class Velocity(
 )
 
 val ZERO_VELOCITY = Velocity(Vector3.ZERO, Vector3.ZERO)
+
+/** Bone offset applied to the head tracker position, in the head frame (zero if none). */
+private fun headBoneOffset(server: VRServer): Vector3 {
+	for (tracker in server.context.state.value.trackers.values) {
+		val state = tracker.context.state.value
+		if (state.bodyPart != BodyPart.HEAD) continue
+		state.boneOffsets[BodyPart.HEAD]?.let { return it }
+	}
+	return Vector3.ZERO
+}
 
 /** Pre-FK */
 data class BoneInput(
@@ -167,16 +178,21 @@ fun buildBone(bone: BoneInput, parentBone: BoneState?, velocity: Velocity = ZERO
 	)
 }
 
+/** Rebuilds [rootPart] and every descendant of it in [mutableBones]. */
+fun buildBonesFrom(mutableBones: BodyPartMap<BoneState>, boneInputs: InputSkeleton, rootPart: BodyPart) {
+	for ((parentPart, childPart) in iterateBodyPartHierarchy(rootPart, false)) {
+		val rawBone = boneInputs[childPart] ?: continue
+		val parentBone = (parentPart ?: parentOf(childPart))?.let { mutableBones[it] }
+		mutableBones[childPart] = buildBone(rawBone, parentBone, mutableBones[childPart]?.velocity ?: ZERO_VELOCITY)
+	}
+}
+
 /**
  * Runs FK from boneInputs, mutating the passed bones.
  */
 fun buildBones(mutableBones: BodyPartMap<BoneState>, boneInputs: InputSkeleton, changedParts: Collection<BodyPart> = headPartSet) {
 	for (bodyPart in highestBodyParts(changedParts)) {
-		for ((parentPart, childPart) in iterateBodyPartHierarchy(bodyPart, false)) {
-			val rawBone = boneInputs[childPart] ?: continue
-			val parentBone = (parentPart ?: parentOf(childPart))?.let { mutableBones[it] }
-			mutableBones[childPart] = buildBone(rawBone, parentBone, mutableBones[childPart]?.velocity ?: ZERO_VELOCITY)
-		}
+		buildBonesFrom(mutableBones, boneInputs, bodyPart)
 	}
 }
 
@@ -319,7 +335,7 @@ class Skeleton(
 					inputProcessors = listOf(
 // 						PacketDropSimulatorInputProcessor(0.85f),
 						FilteringInputProcessor(settings),
-						HeadRootProcessor(settings),
+						HeadRootProcessor(settings) { headBoneOffset(ctx.server) },
 						HeadPositionFallbackInputProcessor(),
 						FallbackInputProcessor(),
 						SpineInputProcessor(settings),

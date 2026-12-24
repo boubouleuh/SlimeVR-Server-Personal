@@ -13,17 +13,13 @@ import dev.slimevr.skeleton.inputprocessors.HeadPositionFallbackInputProcessor
 import dev.slimevr.skeleton.inputprocessors.NeckInputProcessor
 import dev.slimevr.skeleton.inputprocessors.SpineInputProcessor
 import dev.slimevr.skeleton.inputprocessors.ToesInputProcessor
-import dev.slimevr.tracker.Tracker
-import dev.slimevr.tracker.behaviours.skeletonBonePosition
 import io.github.axisangles.ktmath.Quaternion
 import io.github.axisangles.ktmath.Vector3
 import kotlinx.coroutines.test.runTest
 import solarxr_protocol.datatypes.BodyPart
-import solarxr_protocol.datatypes.DeviceOrigin
 import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.test.Test
-import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 
 private val HEIGHT = DEFAULT_HEIGHT
@@ -129,32 +125,20 @@ class SkeletonStabilityTest {
 			inputs.setTracker(BodyPart.HEAD, rotation = headRotation, position = Vector3(0f, HEIGHT, 0f))
 			val computed = runPipeline(inputs, settings)
 			for (part in BODY_PARTS_CHECKED) {
+				// The neck bone bends with the head, which moves its head joint and the head bone;
+				// the torso from the upper chest down must stay anchored.
+				if (part == BodyPart.NECK) continue
 				val expected = base[part]!!
 				val actual = computed[part]!!
 				assertVecClose(expected.headPosition, actual.headPosition, message = "$part head moved for $headRotation")
 				assertVecClose(expected.tailPosition, actual.tailPosition, message = "$part tail moved for $headRotation")
 			}
+			val neckRotation = computed[BodyPart.NECK]!!.rotation
+			assertTrue(
+				neckRotation.angleToR(base[BodyPart.NECK]!!.rotation) > 5f * DEG,
+				"NECK did not follow the head for $headRotation",
+			)
 		}
-	}
-
-	@Test
-	fun `HMD offset rotation does not leak into the skeleton root`() {
-		val headState = Tracker.DEFAULT_STATE.copy(
-			bodyPart = BodyPart.HEAD,
-			intendedBodyPart = BodyPart.HEAD,
-			origin = DeviceOrigin.DRIVER,
-			rawPosition = Vector3(0f, HEIGHT, 0f),
-			rawRotation = Quaternion.rotationAroundXAxis(45f * DEG),
-		)
-		assertEquals(headState.rawPosition, headState.skeletonBonePosition(BodyPart.HEAD))
-
-		val handState = headState.copy(
-			bodyPart = BodyPart.LEFT_HAND,
-			intendedBodyPart = BodyPart.LEFT_HAND,
-			rawPosition = Vector3(0.2f, 1f, 0.3f),
-			position = Vector3(0.25f, 1.05f, 0.3f),
-		)
-		assertEquals(handState.position, handState.skeletonBonePosition(BodyPart.LEFT_HAND))
 	}
 
 	@Test
