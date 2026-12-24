@@ -87,10 +87,9 @@ fun main(args: Array<String>) = runBlocking<Unit>(appCoroutineExceptionHandler +
 	contextDebugEnabled = System.getProperty("slimevr.debug.context") == "true" ||
 		System.getenv("SLIMEVR_DEBUG_CONTEXT") == "true"
 
-	// Tracking trace is on by default while debugging; --no-tracking-trace or the env/property
-	// set to false disables it again.
-	TrackingTrace.enabled = System.getProperty("slimevr.debug.trackingTrace") != "false" &&
-		System.getenv("SLIMEVR_TRACKING_TRACE") != "false"
+	// Tracking traces and AutoBone recordings are diagnostics, off unless asked for
+	TrackingTrace.enabled = System.getProperty("slimevr.debug.trackingTrace") == "true" ||
+		System.getenv("SLIMEVR_TRACKING_TRACE") == "true"
 	TrackingTrace.outputDirectory = resolveLogDirectory()?.resolve("traces")
 
 	val featureFlags = FeatureFlags()
@@ -101,7 +100,6 @@ fun main(args: Array<String>) = runBlocking<Unit>(appCoroutineExceptionHandler +
 			"--skeleton-ticks", "-st" -> AppLogger.ShouldDebug.skeletonTicks = true
 			"--event-dispatcher", "-ed" -> AppLogger.ShouldDebug.eventDispatcher = true
 			"--tracking-trace", "-tt" -> TrackingTrace.enabled = true
-			"--no-tracking-trace" -> TrackingTrace.enabled = false
 		}
 	}
 	if (CURRENT_PLATFORM != Platform.LINUX) featureFlags.skipCheckUdev = true

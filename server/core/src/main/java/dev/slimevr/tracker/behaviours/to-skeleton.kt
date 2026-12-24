@@ -6,6 +6,7 @@ import dev.slimevr.tracker.TrackerActions
 import dev.slimevr.tracker.TrackerBehaviour
 import dev.slimevr.util.isActive
 import dev.slimevr.util.isPresent
+import io.github.axisangles.ktmath.Vector3
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.filter
@@ -39,12 +40,7 @@ class TrackerToSkeletonBehaviour : TrackerBehaviour {
 					.filter { it.bodyPart != null && it.status.isActive() }
 
 				activeState
-					.distinctUntilChanged { old, new ->
-						old.rotation == new.rotation &&
-							old.acceleration == new.acceleration &&
-							old.position == new.position &&
-							old.pendingSkeletonResets == new.pendingSkeletonResets
-					}
+					.distinctUntilChanged { old, new -> old.rotation == new.rotation && old.acceleration == new.acceleration && old.position == new.position && old.pendingSkeletonResets == new.pendingSkeletonResets }
 					.onEach { trackerState ->
 						trackerState.bodyPart?.let { bodyPart ->
 							val pendingResets = trackerState.pendingSkeletonResets

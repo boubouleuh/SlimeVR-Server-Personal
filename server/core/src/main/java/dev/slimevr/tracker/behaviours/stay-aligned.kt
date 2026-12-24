@@ -3,16 +3,12 @@ package dev.slimevr.tracker.behaviours
 import dev.slimevr.config.Settings
 import dev.slimevr.config.UserConfig
 import dev.slimevr.math.angle.Angle
-import dev.slimevr.tracker.Motion
-import dev.slimevr.tracker.RawRotation
 import dev.slimevr.tracker.Tracker
 import dev.slimevr.tracker.TrackerActions
 import dev.slimevr.tracker.TrackerBehaviour
 import dev.slimevr.tracker.stayaligned.StayAlignedDefaults.IMU_TO_YAW_CORRECTION
 import dev.slimevr.tracker.stayaligned.StayAlignedDefaults.YAW_CORRECTION_DEFAULT
 import dev.slimevr.tracker.stayaligned.TrackerYawCorrection
-import dev.slimevr.tracker.stayaligned.YawUtils
-import dev.slimevr.tracker.stayaligned.estimateYawDriftRate
 import dev.slimevr.util.inFloatingSeconds
 import dev.slimevr.util.timeSource
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -83,37 +79,15 @@ class TrackerStayAlignedBehaviour(
 				// Ignore every other emission for performance (50hz instead of 100hz when at 100TPS)
 				var index = 0
 				var lastRotationTime = timeSource.markNow()
-				var lastRawRotation: RawRotation? = null
-				var lastMotion: Motion? = null
-				var estimatedYawCorrectionPerSec: Angle? = null
 				receiver.context.state
 					.distinctUntilChangedBy { it.rawRotation }
 					.filter { index++ % 2 == 0 }
 					.onEach { state ->
-						val tableYawCorrectionPerSec = IMU_TO_YAW_CORRECTION.getOrDefault(imuType, YAW_CORRECTION_DEFAULT)
-						if (tableYawCorrectionPerSec == Angle.ZERO) return@onEach
+						val yawCorrectionPerSec = IMU_TO_YAW_CORRECTION.getOrDefault(imuType, YAW_CORRECTION_DEFAULT)
+						if (yawCorrectionPerSec == Angle.ZERO) return@onEach
 
 						val deltaTime = lastRotationTime.elapsedNow().coerceAtMost(MAX_DELTA_TIME).inFloatingSeconds
 						lastRotationTime = timeSource.markNow()
-
-						// While the tracker is locked (at rest), the yaw change it reports is its
-						// drift. Learn that rate so the correction can keep up when the per-IMU
-						// table underestimates it. Skip the first sample after any motion change.
-						val previousRawRotation = lastRawRotation
-						val wasResting = lastMotion == Motion.RESTING
-						if (state.motion == Motion.RESTING && wasResting && previousRawRotation != null) {
-							val deltaYaw = YawUtils.yawDifference(previousRawRotation, state.rawRotation)
-							estimatedYawCorrectionPerSec = estimateYawDriftRate(estimatedYawCorrectionPerSec, deltaYaw, deltaTime)
-						}
-						lastRawRotation = state.rawRotation
-						lastMotion = state.motion
-
-						val learnedYawCorrectionPerSec = estimatedYawCorrectionPerSec ?: Angle.ZERO
-						val yawCorrectionPerSec = if (learnedYawCorrectionPerSec > tableYawCorrectionPerSec) {
-							learnedYawCorrectionPerSec
-						} else {
-							tableYawCorrectionPerSec
-						}
 
 						val applyYawCorrection = yawCorrectionPerSec * deltaTime
 

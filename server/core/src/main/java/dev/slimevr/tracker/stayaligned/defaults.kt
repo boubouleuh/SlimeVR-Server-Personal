@@ -23,23 +23,11 @@ object StayAlignedDefaults {
 	const val YAW_ERRORS_CENTRE_ERROR_WEIGHT = 2.0f
 	const val YAW_ERRORS_NEIGHBOUR_ERROR_WEIGHT = 1.0f
 
-	// Fraction of the normal correction applied while a tracker leaves rest, so yaw drift keeps
-	// being corrected instead of accumulating during the transition watchdog. The locked force is
-	// not used there: a tracker that just started moving really did rotate, so pulling it back to
-	// its locked rotation would fight the movement.
-	const val STARTED_ROTATING_CORRECTION_GAIN = 0.5f
-
 	// Yaw correction for each type of IMU
 	val YAW_CORRECTION_IMU_GOOD = Angle.ofDeg(0.15f)
 	val YAW_CORRECTION_IMU_OK = Angle.ofDeg(0.20f)
 	val YAW_CORRECTION_IMU_BAD = Angle.ofDeg(0.40f)
 	val YAW_CORRECTION_IMU_DISABLED = Angle.ZERO
-
-	// Learning the actual yaw drift rate while a tracker is locked. A locked tracker is assumed
-	// to be at rest, so the yaw it reports changing is its drift; the per-IMU table is only a
-	// starting point and an underestimate would let drift outrun the correction.
-	const val DRIFT_RATE_LEARNING_TIME_CONSTANT_SECONDS = 2f
-	val MAX_LEARNED_YAW_CORRECTION = Angle.ofDeg(2f)
 
 	val IMU_TO_YAW_CORRECTION = buildMap {
 		// Mag is enabled on MPU9250 but server doesn't know about it

@@ -66,13 +66,9 @@ object FloorLocalizer {
 	} ?: false
 
 	// Not necessarily the lowest bone, but always a bone touching the floor
-	fun getPlantedBone(inputs: InputSkeleton, fk: ComputedSkeleton, previous: BodyPart? = null): BodyPart? {
-		val bonesTouchingFloor = fk.filter { it.key in getActiveBodyParts(inputs) }.filter { isBoneOnFloor(it.value) }
-		if (bonesTouchingFloor.isEmpty()) return null
-		// Keep following the same planted bone as long as it still touches the floor, so the floor
-		// target doesn't jump between feet on every frame of a step.
-		if (previous != null && bonesTouchingFloor.containsKey(previous)) return previous
-		return bonesTouchingFloor.values.minByOrNull { it.acceleration.lenSq() }?.bodyPart
+	fun getPlantedBone(inputs: InputSkeleton, fk: ComputedSkeleton): BodyPart? {
+		val bonesTouchingFloor = fk.filter { it.key in getActiveBodyParts(inputs) }.filter { isBoneOnFloor(it.value) }.values
+		return bonesTouchingFloor.minByOrNull { it.acceleration.lenSq() }?.bodyPart
 	}
 
 	const val GROUNDING_DAMPENING_MULTIPLIER = 15f
@@ -175,20 +171,9 @@ object DeadReckoningLocalizer {
 	}.let { Vector3(it.x, 0f, it.z) }
 
 	const val VELOCITY_DAMPING = 3.8f
-
-	// Zero-velocity update: below these thresholds the body is standing still, so residual
-	// accelerometer bias must not keep integrating into velocity (and then into position).
-	const val ZUPT_ACCEL_THRESHOLD = 0.35f
-	const val ZUPT_VELOCITY_THRESHOLD = 0.05f
-
 	fun computeNewVelocity(velocity: Vector3, acceleration: Vector3, deltaTime: Float): Vector3 {
 		val dampenedVelocity = velocity * exp(-VELOCITY_DAMPING * deltaTime)
-		val newVelocity = dampenedVelocity + (acceleration * deltaTime)
-		return if (acceleration.len() <= ZUPT_ACCEL_THRESHOLD && newVelocity.len() <= ZUPT_VELOCITY_THRESHOLD) {
-			Vector3.ZERO
-		} else {
-			newVelocity
-		}
+		return dampenedVelocity + (acceleration * deltaTime)
 	}
 
 	fun computeDisplacement(velocity: Vector3, acceleration: Vector3, deltaTime: Float): Vector3 = (velocity * deltaTime) + (acceleration * 0.5f * deltaTime * deltaTime)
@@ -267,7 +252,7 @@ class LocalizerFkProcessor(val settings: Settings) :
 		}
 
 		// Floor
-		val currentPlantedBone = FloorLocalizer.getPlantedBone(mutableInputSkeleton, fk, lastPlantedBone)
+		val currentPlantedBone = FloorLocalizer.getPlantedBone(mutableInputSkeleton, fk)
 		val currentFloor = fk[currentPlantedBone]?.tailPosition
 		// Target floor bone changed, or we're in acceleration tracking, reset target to current
 		if (currentPlantedBone != lastPlantedBone || followSource == FollowSource.DEAD_RECKONING) {
